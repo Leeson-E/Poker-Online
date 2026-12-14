@@ -51,7 +51,7 @@
 
   /* ---------------- 座位坐标（自己永远在正下方） ---------------- */
   var RINGS = {
-    2: [[50, 87], [50, 13]],
+    2: [[50, 87], [50, 10]],
     3: [[50, 87], [15, 25], [85, 25]],
     4: [[50, 87], [9, 60], [50, 13], [91, 60]],
     5: [[50, 87], [10, 68], [28, 13], [72, 13], [90, 68]],
@@ -423,27 +423,31 @@
     return T.equity;
   }
 
-  /* ---------------- 底部手牌 ---------------- */
+  /* ---------------- 桌面上的自己手牌（只画牌，牌型/胜率放底栏） ---------------- */
   function myCardsHtml(snap) {
     var me = snap.me;
     if (me < 0 || !snap.seats[me]) return '';
     var s = snap.seats[me];
     if (!s.cards || s.cards.length !== 2) return '';
-    if (s.folded) return '<div class="pk-mycards"><div class="hand" style="color:#8a9c8f">已弃牌</div></div>';
-
-    var handTxt = s.handText || '';
-    if (!handTxt) {
-      try {
-        var all = s.cards.concat(snap.board || []);
-        if (all.length >= 5) handTxt = P.describeHand(P.eval7(all));
-      } catch (e) { handTxt = ''; }
-    }
-    var eqHtml = (T.equity != null && !snap.ended)
-      ? '<div class="eq">胜率 ' + (T.equity * 100).toFixed(1) + '%</div>' : '';
-
+    if (s.folded) return '';
     return '<div class="pk-mycards">' +
       s.cards.map(function (c) { return pcard(c, true, s.win ? 'win' : ''); }).join('') +
-      '<div><div class="hand">' + esc(handTxt) + '</div>' + eqHtml + '</div></div>';
+      '</div>';
+  }
+
+  function myHandText(snap) {
+    var me = snap.me;
+    if (me < 0 || !snap.seats[me]) return '';
+    var s = snap.seats[me];
+    if (!s.cards || s.cards.length !== 2) return '';
+    var t = s.handText || '';
+    if (!t) {
+      try {
+        var all = s.cards.concat(snap.board || []);
+        if (all.length >= 5) t = P.describeHand(P.eval7(all));
+      } catch (e) { t = ''; }
+    }
+    return t;
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -557,55 +561,63 @@
     }
     var bannerHtml = '<div class="pk-banner' + (bannerTxt ? ' show' : '') + '">' + esc(bannerTxt) + '</div>';
 
-    // ---- 操作区 ----
+    // ---- 操作区 / 底栏 ----
     var legal = snap.legal;
-    var actHtml = '';
+    var btnHtml = '';
     var raiseHtml = '';
+    var noteHtml = '';
     var paraHtml = myCardsHtml(snap);
+    var myS = (me >= 0 && snap.seats[me]) ? snap.seats[me] : null;
 
     if (snap.ended) {
-      actHtml = '<div class="pk-wait">本手结束，下一手马上开始…</div>';
+      noteHtml = '本手结束，下一手马上开始…';
     } else if (snap.awaitRun) {
       if (isHost) {
-        actHtml = '<div class="pk-wait">全部全下！选择发牌次数</div>' +
-          '<div class="pk-acts">' +
-          '<button class="primary" id="pkR1">发 1 次</button>' +
+        btnHtml = '<button class="primary" id="pkR1">发 1 次</button>' +
           '<button id="pkR2">发 2 次</button>' +
-          '<button id="pkR3">发 3 次</button></div>' +
-          '<div class="pk-wait" style="font-size:11px">15 秒不选默认发 1 次</div>';
+          '<button id="pkR3">发 3 次</button>';
+        noteHtml = '全部全下！选发牌次数（15 秒不选默认发 1 次）';
       } else {
-        actHtml = '<div class="pk-wait">全部全下，等房主选发牌次数…</div>';
+        noteHtml = '全部全下，等房主选发牌次数…';
       }
     } else if (legal && snap.toAct === me) {
       var can = [];
       can.push('<button class="fold" id="pkFold">弃牌</button>');
       if (legal.canCheck) can.push('<button class="primary" id="pkCheck">过牌</button>');
+      var needCall = 0;
       if (legal.canCall) {
-        var need = Math.min(legal.toCall, snap.seats[me] ? snap.seats[me].chips : 0);
-        can.push('<button class="primary" id="pkCall">跟注 ' + money(need) + '</button>');
+        needCall = Math.min(legal.toCall, myS ? myS.chips : 0);
+        can.push('<button class="primary" id="pkCall">跟注 ' + money(needCall) + '</button>');
       }
       if (legal.canRaise) {
         can.push('<button id="pkRaise">加注</button>');
-        can.push('<button id="pkAllin">全下 ' + money(legal.maxRaiseTo) + '</button>');
+        can.push('<button id="pkAllin">全下</button>');
       }
-      actHtml = '<div class="pk-acts">' + can.join('') + '</div>';
+      btnHtml = can.join('');
+      noteHtml = '轮到你了·底池 ' + money(snap.pot || 0) +
+        (needCall > 0 ? '·需跟 ' + money(needCall) : '·可以过牌');
       if (legal.canRaise) {
         var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
-        var potNow = snap.pot || 0;
-        raiseHtml = '<div class="pk-raise">' +
-          (hi > lo ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
-            '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
-          '<button class="q" data-frac="0.5">半池</button>' +
-          '<button class="q" data-frac="1">一池</button>' +
-          '<button class="q" data-frac="2">两池</button>' +
-          '</div>';
-      }
-      if (snap.seats[me] && snap.seats[me].handText) {
-        paraHtml = '';
+        raiseHtml = (hi > lo ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
+          '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
+          '<button class="q" data-frac="0.5">½池</button>' +
+          '<button class="q" data-frac="1">1池</button>' +
+          '<button class="q" data-frac="2">2池</button>';
       }
     } else {
       var who = (snap.toAct >= 0 && snap.seats[snap.toAct]) ? snap.seats[snap.toAct].name : '';
-      actHtml = '<div class="pk-wait">' + (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…') + '</div>';
+      noteHtml = (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…');
+    }
+
+    // 底栏左侧：我的名字 / 筹码 / 手牌 / 胜率
+    var barLeft = '';
+    if (myS) {
+      var eqTxt = (T.equity != null && !snap.ended) ? '胜率≈' + (T.equity * 100).toFixed(1) + '%' : '';
+      var ht = myHandText(snap);
+      barLeft = '<div class="nb">' + esc(myS.name || '') + '</div>' +
+        '<div class="nl">筹码 ' + money(myS.chips) + '</div>' +
+        (ht && !myS.folded ? '<div class="nl">手牌 ' + esc(ht) + '</div>' : '') +
+        (eqTxt && !myS.folded ? '<div class="nl">' + eqTxt + '</div>' : '');
     }
 
     // ---- 结算明细 ----
@@ -641,21 +653,29 @@
       (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>' : '') +
       '</div>' +
       safeHtml +
-      '<div class="pk-stage">' +
+      '<div class="pk-stage' + (snap.seats.length === 2 ? ' n2' : '') + '">' +
       '<div class="pk-felt"></div>' +
       potHtml +
       '<div class="pk-board">' + boardHtml + '</div>' +
       '<div class="pk-stageline">' + esc(snap.streetCn || '') + '</div>' +
       bannerHtml +
       '<div class="pk-seats">' + seatsHtml + '</div>' +
+      paraHtml +
       '</div>' +
-      paraHtml + actHtml + raiseHtml +
       '</div>' +
       '<aside class="pk-side">' +
       '<div class="pk-sideh"><span>日志流水</span><span>第 ' + snap.handNo + ' 手</span></div>' +
       '<div class="pk-log" id="pkLog">' + (logHtml || '<div class="lg-row"><span class="lg-m">暂无记录</span></div>') + '</div>' +
       resHtml +
       '</aside>' +
+      '</div>' +
+      '<div class="pk-bar">' +
+      '<div class="pk-bar-l">' + barLeft + '</div>' +
+      '<div class="pk-bar-c">' + noteHtml + '</div>' +
+      '<div class="pk-bar-r">' +
+      (btnHtml ? '<div class="pk-acts">' + btnHtml + '</div>' : '') +
+      (raiseHtml ? '<div class="pk-raise">' + raiseHtml + '</div>' : '') +
+      '</div>' +
       '</div>' +
       '</div>';
 
