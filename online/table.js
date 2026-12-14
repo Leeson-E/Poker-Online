@@ -340,6 +340,7 @@
         runs: h.result.runs ? h.result.runs.length : 1
       };
     }
+    snap.logs = t.logs.slice(-60);
     return snap;
   }
 
@@ -383,6 +384,7 @@
 
   function onClosed() {
     T.active = false; T.running = false; T.snap = null; T.table = null;
+    document.body.classList.remove('pk-full');
     toast('牌局已结束');
     if (window.Lobby.refreshAndRenderRoom) Lobby.refreshAndRenderRoom();
   }
@@ -621,8 +623,16 @@
       resHtml = '<div class="pk-res">' + lines.join('<br>') + '</div>';
     }
 
+    // ---- 日志流水 ----
+    var logHtml = (snap.logs || []).map(function (l) {
+      return '<div class="lg-row' + (l.cls ? ' lg-' + l.cls : '') + '">' +
+        '<span class="lg-h">' + l.hand + '</span><span class="lg-m">' + esc(l.msg) + '</span></div>';
+    }).join('');
+
     view.innerHTML =
-      '<div class="card">' +
+      '<div class="card pk-card">' +
+      '<div class="pk-layout">' +
+      '<div class="pk-main">' +
       '<div class="pk-head">' +
       '<h2>第 ' + snap.handNo + ' 手</h2>' +
       '<span class="badge2">' + esc(snap.streetCn || '') + '</span>' +
@@ -640,10 +650,18 @@
       '<div class="pk-seats">' + seatsHtml + '</div>' +
       '</div>' +
       paraHtml + actHtml + raiseHtml +
+      '</div>' +
+      '<aside class="pk-side">' +
+      '<div class="pk-sideh"><span>日志流水</span><span>第 ' + snap.handNo + ' 手</span></div>' +
+      '<div class="pk-log" id="pkLog">' + (logHtml || '<div class="lg-row"><span class="lg-m">暂无记录</span></div>') + '</div>' +
       resHtml +
+      '</aside>' +
+      '</div>' +
       '</div>';
 
     // 绑定
+    document.body.classList.add('pk-full');
+    var lg = $('pkLog'); if (lg) lg.scrollTop = lg.scrollHeight;
     var st = $('pkStop'); if (st) st.onclick = hostStop;
     var b1 = $('pkR1'), b2 = $('pkR2'), b3 = $('pkR3');
     if (b1) b1.onclick = function () { chooseRuns(1); };
@@ -695,6 +713,7 @@
     if (T.pub) T.pub.send({ type: 'broadcast', event: 'closed', payload: {} });
     T.active = false; T.snap = null; T.table = null;
     closeChannels();
+    document.body.classList.remove('pk-full');
     toast('牌局结束，筹码已写回座位');
     if (window.Lobby.refreshAndRenderRoom) Lobby.refreshAndRenderRoom();
   }
@@ -705,6 +724,7 @@
     if (T.runsResolve) { clearTimeout(T.runsTimer); T.runsResolve = null; }
     closeChannels();
     T.active = false; T.snap = null; T.table = null; T.role = 'guest';
+    document.body.classList.remove('pk-full');
   }
 
   window.Table = {
