@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>德州扑克 · 联机版</title>
+<link rel="stylesheet" href="table.css?v=2">
+<style>
+  :root{
+    --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
+    --gold:#ecc777; --gold-d:#b58c33; --line:rgba(236,199,119,.18);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:radial-gradient(120% 90% at 50% -10%, #0d3327 0%, #071a13 42%, #04100c 100%);
+    color:var(--ink); font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .top{display:flex; align-items:center; gap:12px; padding:12px 18px;
+    border-bottom:1px solid var(--line); background:rgba(4,16,12,.6);
+    backdrop-filter:blur(8px); position:sticky; top:0; z-index:10; flex-wrap:wrap}
+  .logo{display:flex; align-items:center; gap:8px; font-weight:700; letter-spacing:.5px}
+  .logo i{width:26px; height:26px; border-radius:8px; display:grid; place-items:center;
+    background:linear-gradient(150deg,#2a6b4c,#123b2a); color:var(--gold); font-style:normal; font-size:14px;
+    border:1px solid rgba(236,199,119,.3)}
+  .tag{font-size:11px; color:var(--gold); border:1px solid rgba(236,199,119,.45);
+       border-radius:999px; padding:1px 7px; letter-spacing:.5px}
+  .grow{flex:1}
+  .who{display:flex; align-items:center; gap:10px; font-size:13px; flex-wrap:wrap}
+  .who .nick{color:var(--gold); cursor:pointer; border-bottom:1px dashed rgba(236,199,119,.4)}
+  .money{font-variant-numeric:tabular-nums; color:#cfe6d8}
+  .money b{color:var(--gold); font-size:15px}
+  main{max-width:960px; margin:0 auto; padding:28px 18px 60px}
+  .card{background:linear-gradient(180deg,rgba(16,44,33,.92),rgba(8,26,19,.92));
+    border:1px solid var(--line); border-radius:16px; padding:22px;
+    box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  h1{font-size:20px; margin:0 0 6px}
+  h2{font-size:15px; margin:0 0 14px; color:var(--gold)}
+  p.sub{color:var(--muted); margin:0 0 20px; font-size:13px}
+  .row{display:flex; gap:10px; flex-wrap:wrap}
+  button{font:inherit; cursor:pointer; border-radius:10px; padding:10px 18px;
+    border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05); color:var(--ink);
+    transition:.15s; white-space:nowrap}
+  button:hover{background:rgba(255,255,255,.1)}
+  button.primary{background:linear-gradient(180deg,#f0cf86,#c99b3c); color:#2a1c05; font-weight:700; border-color:#f6e2b0}
+  button.primary:hover{filter:brightness(1.06)}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.4; cursor:not-allowed}
+  input{font:inherit; padding:10px 14px; border-radius:10px; color:var(--ink);
+    background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); outline:none; width:100%}
+  input:focus{border-color:rgba(236,199,119,.6)}
+  .seats{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:6px 0 18px}
+  @media (max-width:640px){ .seats{grid-template-columns:repeat(2,1fr)} }
+  .seat{border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:12px;
+    background:rgba(0,0,0,.22); min-height:92px; display:flex; flex-direction:column; gap:6px}
+  .seat.empty{border-style:dashed; color:var(--muted); align-items:center; justify-content:center; cursor:pointer}
+  .seat.empty:hover{border-color:rgba(236,199,119,.5); color:var(--gold)}
+  .seat.me{border-color:rgba(236,199,119,.65); box-shadow:0 0 0 1px rgba(236,199,119,.25) inset}
+  .seat .nm{font-weight:600; display:flex; align-items:center; gap:6px; font-size:13.5px}
+  .seat .ch{font-size:12px; color:#cfe6d8; font-variant-numeric:tabular-nums}
+  .badge{font-size:10px; padding:0 5px; border-radius:4px; border:1px solid currentColor; line-height:15px}
+  .badge.host{color:var(--gold)}
+  .badge.ai{color:#7fb7ff}
+  .badge.off{color:#c98}
+  .hint{font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7}
+  .toast{position:fixed; left:50%; bottom:34px; transform:translateX(-50%) translateY(10px);
+    background:rgba(8,26,19,.96); border:1px solid var(--line); color:var(--ink);
+    padding:10px 18px; border-radius:10px; opacity:0; pointer-events:none; transition:.22s; z-index:50;
+    max-width:88vw; font-size:13px}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+  .ver{position:fixed; right:12px; bottom:10px; font-size:11px; color:#4b6459}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><i>♠</i>德州扑克<span class="tag">联机版 · 内测</span></div>
+  <div class="grow"></div>
+  <div class="who">
+    <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
+    <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
+    <span class="nick" id="nickBtn">-</span>
+  </div>
+</div>
+<main id="view"><div class="card">正在连接服务器…</div></main>
+<div class="toast" id="toast"></div>
+<div class="ver">v0.3 · 大厅 + 牌局</div>
+
+<script src="vendor/engine.js"></script>
+<script src="vendor/ai.js"></script>
+<script src="vendor/supabase.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var SB_URL = 'https://ugarwobabesjcmymgjam.supabase.co';
+  var SB_KEY = 'sb_publishable_PoZWLKqLPG4v2lz16FCOdg_T7fD_D6n';
+  var BUYIN = 2000, CHECKIN_BONUS = 2000, SEATS = 6;
+
+  var $v = document.getElementById('view');
+  if (typeof supabase === 'undefined') {
+    $v.innerHTML = '<div class="card"><h1>连接组件没加载出来</h1>' +
+      '<p class="sub">supabase-js 的 CDN 没拉到，通常是网络问题。检查网络后刷新页面。</p></div>';
+    return;
+  }
+  var sb = supabase.createClient(SB_URL, SB_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+
+  window.__sb = sb;
+  var profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
+  var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function money(n) { return (n || 0).toLocaleString('en-US'); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+  function todayCN() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }); }
+  function yesterdayCN() {
+    var d = new Date(Date.now() - 86400000);
+    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  }
+  function nextStreak() {
+    return profile.last_checkin === yesterdayCN() ? (profile.checkin_streak || 0) + 1 : 1;
+  }
+  function newCode() { var s = ''; for (var i = 0; i < 6; i++) s += '0123456789'[Math.floor(Math.random() * 10)]; return s; }
+
+  /* ---------- 身份 ---------- */
+  async function ensureAuth() {
+    var s = await sb.auth.getSession();
+    if (!s.data.session) {
+      var r = await sb.auth.signInAnonymously();
+      if (r.error) throw r.error;
+    }
+  }
+
+  async function loadProfile() {
+    var u = await sb.auth.getUser();
+    var uid = u.data.user.id;
+    var r = await sb.from('profiles').select('id,nickname,bankroll,last_checkin,checkin_streak').eq('id', uid).maybeSingle();
+    if (r.error) throw r.error;
+    if (!r.data) {
+      await sb.from('profiles').insert({ id: uid, nickname: '玩家' + Math.floor(1000 + Math.random() * 9000) });
+      r = await sb.from('profiles').select('id,nickname,bankroll,last_checkin,checkin_streak').eq('id', uid).maybeSingle();
+    }
+    profile = r.data;
+    if (!profile.nickname || profile.nickname === '玩家') {
+      var nick = '玩家' + Math.floor(1000 + Math.random() * 9000);
+      await sb.from('profiles').update({ nickname: nick }).eq('id', profile.id);
+      profile.nickname = nick;
+    }
+  }
+
+  /* ---------- 顶部 ---------- */
+  function paintTop() {
+    $('bank').textContent = money(profile.bankroll);
+    $('nickBtn').textContent = profile.nickname || '-';
+    var done = profile.last_checkin === todayCN();
+    var btn = $('btnCheckin');
+    var ns = nextStreak();
+    if (done) btn.textContent = '今日已签到';
+    else if (ns % 3 === 0) btn.textContent = '签到 · 连签第' + ns + '天大奖';
+    else btn.textContent = '签到 +' + money(CHECKIN_BONUS);
+    btn.disabled = done;
+    btn.classList.toggle('primary', !done);
+  }
+
+  /* ---------- 签到 ---------- */
+  async function doCheckin() {
+    var r = await sb.rpc('claim_checkin');
+    if (r.error) { toast('签到失败：' + r.error.message); return; }
+    var row = Array.isArray(r.data) ? r.data[0] : r.data;
+    if (!row) { toast('签到没有返回结果'); return; }
+    toast(row.msg);
+    await loadProfile();
+    paintTop();
+  }
+
+  /* ---------- 首页 ---------- */
+  async function mySeatAnywhere() {
+    var r = await sb.from('seats').select('room_code,seat_no,chips').eq('profile_id', profile.id).limit(1);
+    if (r.error) return null;
+    return (r.data && r.data[0]) || null;
+  }
+
+  async function renderHome() {
+    var mine = await mySeatAnywhere();
+    $v.innerHTML =
+      '<div class="card">' +
+      '<h1>和朋友开一桌</h1>' +
+      '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离房 30 分钟内回同一个房间，筹码原样保留。</p>' +
+      (mine ? '<div class="hint" style="margin:0 0 16px">你还在房间 <b style="color:var(--gold)">' + mine.room_code + '</b> 的 ' + mine.seat_no + ' 号位，桌面 ' + money(mine.chips) + '。</div>' : '') +
+      '<div class="row" style="margin-bottom:16px">' +
+      '<button class="primary" id="btnCreate">创建房间</button>' +
+      (mine ? '<button id="btnBack">回到房间 ' + mine.room_code + '</button>' : '') +
+      '</div>' +
+      '<h2>加入朋友的房间</h2>' +
+      '<div class="row">' +
+      '<div style="flex:1;min-width:180px"><input id="inpCode" maxlength="6" placeholder="输入 6 位房间码" inputmode="numeric"></div>' +
+      '<button id="btnJoin">进入</button>' +
+      '</div>' +
+      '<div class="hint">房间码发给朋友，他们在自己电脑或手机上输入就能坐同一桌，实时同步；房间里点「复制邀请链接」，手机点开链接直接进桌。</div>' +
+      '</div>';
+
+    $('btnCreate').onclick = createRoom;
+    var bc = $('btnBack'); if (bc) bc.onclick = function () { enterRoom(mine.room_code); };
+    $('btnJoin').onclick = joinRoom;
+    $('inpCode').onkeydown = function (e) { if (e.key === 'Enter') joinRoom(); };
+  }
+
+  async function createRoom() {
+    var code = null;
+    for (var i = 0; i < 6; i++) {
+      var c = newCode();
+      var r = await sb.from('rooms').insert({ code: c, host_id: profile.id, status: 'waiting' });
+      if (!r.error) { code = c; break; }
+      if (r.error.code !== '23505') { toast('建房失败：' + r.error.message); return; }
+    }
+    if (!code) { toast('房号撞了太多次，再点一次'); return; }
+    var t = await sb.rpc('take_seat', { p_code: code });
+    if (t.error) { toast('入座失败：' + t.error.message); return; }
+    var row = Array.isArray(t.data) ? t.data[0] : t.data;
+    if (!row.ok) { toast(row.msg); return; }
+    profile.bankroll = row.my_bankroll; paintTop();
+    toast('房间已创建：' + code);
+    enterRoom(code);
+  }
+
+  async function joinRoom() {
+    var code = ($('inpCode').value || '').trim();
+    if (!/^\d{6}$/.test(code)) { toast('房间码是 6 位数字'); return; }
+    joinByCode(code);
+  }
+
+  async function joinByCode(code) {
+    var r = await sb.from('rooms').select('code,status').eq('code', code).maybeSingle();
+    if (r.error) { toast('查询失败：' + r.error.message); return false; }
+    if (!r.data) { toast('没有这个房间，或者已经解散'); return false; }
+    var t = await sb.rpc('take_seat', { p_code: code });
+    if (t.error) { toast('入座失败：' + t.error.message); return false; }
+    var row = Array.isArray(t.data) ? t.data[0] : t.data;
+    if (!row.ok) { toast(row.msg); return false; }
+    profile.bankroll = row.my_bankroll; paintTop();
+    toast(row.msg);
+    enterRoom(code);
+    return true;
+  }
+
+  function roomParam() {
+    var m = /[?&]room=(\d{6})/.exec(location.search || '');
+    return m ? m[1] : null;
+  }
+  function inviteLink(code) {
+    var base = location.origin + location.pathname;
+    return base + '?room=' + code;
+  }
+  async function copyText(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); return true; }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ---------- 房间 ---------- */
+  async function enterRoom(code) {
+    curCode = code; view = 'room';
+    await refreshRoom();
+    subscribe(code);
+    renderRoom();
+    if (window.Table) Table.watch();
+
+    // 进房时做一次补满判断（桌面低于 2000 从仓库补）
+    var t = await sb.rpc('topup_me', { p_code: code });
+    if (!t.error) {
+      var row = Array.isArray(t.data) ? t.data[0] : t.data;
+      if (row && row.added > 0) { profile.bankroll = row.out_bankroll; paintTop(); refreshRoom().then(renderRoom); }
+    }
+  }
+
+  async function refreshRoom() {
+    if (!curCode) return;
+    var a = await sb.from('rooms').select('code,host_id,status').eq('code', curCode).maybeSingle();
+    var b = await sb.from('seats').select('seat_no,nickname,is_host,is_ai,chips,online,profile_id').eq('room_code', curCode).order('seat_no');
+    if (a.error || !a.data) { curCode = null; view = 'home'; return; }
+    roomRow = a.data;
+    seats = b.data || [];
+  }
+
+  function subscribe(code) {
+    unsubscribe();
+    chan = sb.channel('room-' + code)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'seats', filter: 'room_code=eq.' + code },
+        function () { refreshRoom().then(renderRoom); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'code=eq.' + code },
+        function () { refreshRoom().then(renderRoom); })
+      .subscribe();
+  }
+  function unsubscribe() { if (chan) { sb.removeChannel(chan); chan = null; } }
+
+  function renderRoom() {
+    if (window.Table && Table.isActive()) return;
+    if (view !== 'room' || !roomRow) { view = 'home'; renderHome(); return; }
+    var byNo = {};
+    seats.forEach(function (s) { byNo[s.seat_no] = s; });
+    var mySeat = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
+    var isHost = roomRow.host_id === profile.id;
+
+    var html = '';
+    for (var i = 1; i <= SEATS; i++) {
+      var s = byNo[i];
+      if (!s) {
+        html += '<div class="seat empty" data-seat="' + i + '"><div>＋ ' + i + ' 号位</div><div style="font-size:11px">点击入座</div></div>';
+      } else {
+        var badges = '';
+        if (s.is_host) badges += '<span class="badge host">房主</span>';
+        if (s.is_ai) badges += '<span class="badge ai">AI</span>';
+        if (!s.online && !s.is_ai) badges += '<span class="badge off">离线</span>';
+        html += '<div class="seat' + (s.profile_id === profile.id ? ' me' : '') + '" data-seat="' + i + '">' +
+          '<div class="nm">' + esc(s.nickname) + badges + '</div>' +
+          '<div class="ch">桌面 ' + money(s.chips) + '</div>' +
+          '<div style="font-size:11px;color:var(--muted)">' + i + ' 号位</div></div>';
+      }
+    }
+
+    $v.innerHTML =
+      '<div class="card">' +
+      '<div class="row" style="align-items:center;margin-bottom:10px">' +
+      '<h1 style="margin:0">房间 <span style="color:var(--gold);font-family:ui-monospace,monospace">' + curCode + '</span></h1>' +
+      '<div class="grow"></div>' +
+      '<button class="ghost" id="btnLeave">离开房间</button>' +
+      '</div>' +
+      '<p class="sub">手机微信/浏览器点开邀请链接就能直接进来；没有链接就在首页输 6 位房间码。人不够可以先补 AI。</p>' +
+      '<div class="row" style="margin-bottom:14px">' +
+      '<button id="btnInvite">复制邀请链接（手机直接进）</button>' +
+      '<button class="ghost" id="btnCode2">只复制房间码</button>' +
+      '</div>' +
+      '<div class="seats">' + html + '</div>' +
+      '<div class="row">' +
+      (isHost ? '<button id="btnFill">补一个 AI</button>' : '') +
+      (isHost
+        ? '<button class="primary" id="btnStart"' + (seats.length >= 2 ? '' : ' disabled') + '>开始牌局</button>'
+        : '<button class="primary" id="btnStart" disabled>等房主开局</button>') +
+      '</div>' +
+      '<div class="hint">你的桌面筹码：<b style="color:var(--gold)">' + (mySeat ? money(mySeat.chips) : '未入座') +
+      '</b>　·　线上仓库：<b style="color:var(--gold)">' + money(profile.bankroll) +
+      '</b><br>桌面低于 ' + money(BUYIN) + ' 会自动从仓库补满；离房后 30 分钟内回同一房间，筹码原样保留。</div>' +
+      '</div>';
+
+    $('btnLeave').onclick = leaveRoom;
+    $('btnInvite').onclick = async function () {
+      var ok = await copyText(inviteLink(curCode));
+      toast(ok ? '邀请链接已复制，微信发给朋友点开就直接进这桌' : '复制失败，请手动复制：' + inviteLink(curCode));
+    };
+    $('btnCode2').onclick = async function () {
+      var ok = await copyText(curCode);
+      toast(ok ? '房间码 ' + curCode + ' 已复制' : '房间码 ' + curCode);
+    };
+    if (isHost) $('btnFill').onclick = fillAi;
+    var bs = $('btnStart');
+    if (bs && isHost) bs.onclick = function () {
+      if (seats.length < 2) { toast('至少两个人（含 AI）才能开局'); return; }
+      if (window.Table) Table.hostStart();
+    };
+
+    Array.prototype.forEach.call(document.querySelectorAll('.seat.empty'), function (el) {
+      el.onclick = async function () {
+        var no = +el.getAttribute('data-seat');
+        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no });
+        if (t.error) { toast('入座失败：' + t.error.message); return; }
+        var row = Array.isArray(t.data) ? t.data[0] : t.data;
+        if (!row.ok) { toast(row.msg); return; }
+        profile.bankroll = row.my_bankroll; paintTop();
+        await refreshRoom(); renderRoom();
+      };
+    });
+  }
+
+  async function fillAi() {
+    var used = seats.map(function (s) { return s.seat_no; });
+    var free = 0;
+    for (var i = 1; i <= SEATS; i++) if (used.indexOf(i) < 0) { free = i; break; }
+    if (!free) { toast('已经满桌了'); return; }
+    var pool = ['臧书奴', '谭轩', 'JJE', '布兰妮', 'Dwan', 'Elton'];
+    var taken = seats.map(function (s) { return s.nickname; });
+    var name = pool.filter(function (n) { return taken.indexOf(n) < 0; })[0] || ('AI' + free);
+    var r = await sb.from('seats').insert({
+      room_code: curCode, seat_no: free, nickname: name, is_host: false, is_ai: true, chips: BUYIN, online: true
+    });
+    if (r.error) { toast('补 AI 失败：' + r.error.message); return; }
+    await refreshRoom(); renderRoom();
+  }
+
+  async function leaveRoom() {
+    var t = await sb.rpc('leave_seat', { p_code: curCode });
+    if (!t.error) {
+      var row = Array.isArray(t.data) ? t.data[0] : t.data;
+      if (row && row.msg) toast(row.msg);
+      if (row && typeof row.out_bankroll === 'number') { profile.bankroll = row.out_bankroll; paintTop(); }
+    }
+    unsubscribe();
+    if (window.Table) Table.leave();
+    curCode = null; view = 'home'; roomRow = null; seats = [];
+    render();
+  }
+
+  /* ---------- 昵称 ---------- */
+  $('nickBtn').onclick = async function () {
+    var n = prompt('改个昵称（最多 8 个字）', profile.nickname);
+    if (n === null) return;
+    n = n.trim().slice(0, 8);
+    if (!n) return;
+    var r = await sb.from('profiles').update({ nickname: n }).eq('id', profile.id);
+    if (r.error) { toast('改名失败：' + r.error.message); return; }
+    await sb.from('seats').update({ nickname: n }).eq('profile_id', profile.id);
+    profile.nickname = n; paintTop();
+    toast('昵称已改成 ' + n);
+    if (view === 'room') { await refreshRoom(); renderRoom(); } else render();
+  };
+
+  $('btnCheckin').onclick = doCheckin;
+
+  /* 房间状态兜底轮询：实时通道万一被网络掐掉，3 秒内也能同步 */
+  setInterval(function () {
+    if (window.Table && Table.isActive()) return;
+    if (view === 'room' && curCode) refreshRoom().then(renderRoom);
+  }, 3000);
+
+  /* ---------- 给牌桌模块的接口 ---------- */
+  window.Lobby = {
+    sb: function () { return sb; },
+    getProfile: function () { return profile; },
+    getRoom: function () { return curCode; },
+    getSeats: function () { return seats; },
+    mySeatNo: function () {
+      var m = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
+      return m ? m.seat_no : 0;
+    },
+    toast: toast,
+    refreshAndRenderRoom: function () {
+      refreshRoom().then(function () { view = 'room'; renderRoom(); });
+    }
+  };
+
+  /* ---------- 启动 ---------- */
+  function render() {
+    paintTop();
+    if (view === 'home') renderHome(); else renderRoom();
+  }
+
+  (async function boot() {
+    try {
+      await ensureAuth();
+      await loadProfile();
+      var s = await sb.rpc('settle_my_stashes');
+      if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
+      paintTop();
+      // 带 ?room=房间码 的邀请链接：直接入座进桌，不用再输码
+      var rq = roomParam();
+      if (rq) {
+        var ok = await joinByCode(rq);
+        if (ok) return;
+        history.replaceState(null, '', location.pathname);
+      }
+      await renderHome();
+    } catch (e) {
+      $v.innerHTML = '<div class="card"><h1>连不上服务器</h1>' +
+        '<p class="sub">' + esc(e.message || String(e)) + '</p>' +
+        '<button class="primary" onclick="location.reload()">重试</button></div>';
+    }
+  })();
+})();
+</script>
+<script src="table.js?v=6"></script>
+</body>
+</html>
