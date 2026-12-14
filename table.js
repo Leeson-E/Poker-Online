@@ -15,6 +15,7 @@
     waiters: {}, seatCh: {}, pub: null, seatSub: null,
     snap: null, map: [], snapMe: -1,
     runsResolve: null, runsTimer: null,
+    nego: null, runTick: null,
     equity: null, eqKey: ''
   };
 
@@ -89,6 +90,8 @@
     T.pub = sb().channel('game:' + code, { config: { broadcast: { self: true } } });
     T.pub.on('broadcast', { event: 'state' }, function (m) { onState(m.payload); });
     T.pub.on('broadcast', { event: 'action' }, function (m) { onRemoteAction(m.payload); });
+    T.pub.on('broadcast', { event: 'runpick' }, function (m) { onRemoteRunPick(m.payload); });
+    T.pub.on('broadcast', { event: 'runvote' }, function (m) { onRemoteRunVote(m.payload); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     await T.pub.subscribe();
 
@@ -139,6 +142,8 @@
         return { name: s.nickname || ('座位' + s.seat_no), isHuman: !s.is_ai, chips: Math.max(0, s.chips) };
       })
     });
+    // 全下后不走引擎的「座位 0 是不是人」判断，统一交给协商流程
+    T.table.onRunout = function () { return true; };
     T.table.log('牌局开始', 'hand');
 
     T.active = true; T.running = true;
@@ -162,13 +167,12 @@
         }
         var h = t.hand;
 
-        // 全下后等房主选发牌次数
+        // 全下后协商发牌次数（先全下的人选，其他人投票）
         if (h.awaitRunChoice) {
           pushAll();
-          var n = 1;
-          if (T.myIdx >= 0) n = await waitRunsChoice();
+          var n = await negotiateRuns(h);
           if (!T.running) break;
-          h.runOutTimes(n);
+          try { h.runOutTimes(n); } catch (e) { console.warn('[table] runout', e); }
           pushAll();
           await sleep(700);
           idle = 0;
@@ -235,22 +239,153 @@
     return true;
   }
 
-  function waitRunsChoice() {
+  /* ---------- 全下发牌次数：先全下者提案 + 其他人投票 ---------- */
+  function aiPickRuns() { return Math.random() < 0.62 ? 1 : 2; }
+
+  function waitNegoPick(ms) {
     return new Promise(function (resolve) {
-      T.runsResolve = resolve;
-      T.runsTimer = setTimeout(function () {
-        var r = T.runsResolve; T.runsResolve = null;
-        if (r) r(1);
-      }, 15000);
+      var ng = T.nego;
+      if (!ng) { resolve(aiPickRuns()); return; }
+      var done = false;
+      ng.pickResolve = function (v) {
+        if (done) return;
+        done = true; clearTimeout(ng.timer); ng.timer = null; ng.pickResolve = null;
+        resolve(v);
+      };
+      ng.timer = setTimeout(function () {
+        if (done) return;
+        done = true; ng.pickResolve = null;
+        resolve(aiPickRuns());
+      }, ms);
       pushAll();
     });
   }
-  function chooseRuns(n) {
-    if (!T.runsResolve) return;
-    var r = T.runsResolve;
-    T.runsResolve = null;
-    clearTimeout(T.runsTimer);
-    r(Math.max(1, Math.min(3, n | 0)));
+
+  function waitNegoVotes(ms) {
+    return new Promise(function (resolve) {
+      var ng = T.nego;
+      if (!ng) { resolve({ agree: 0, total: 0 }); return; }
+      var done = false;
+      function tally() {
+        var agree = 0;
+        ng.voters.forEach(function (s) { if (ng.votes[s] === true) agree++; });
+        return { agree: agree, total: ng.voters.length };
+      }
+      function fin() {
+        if (done) return;
+        done = true; clearTimeout(ng.timer); ng.timer = null;
+        ng.voteResolve = null; ng.checkVotes = null;
+        resolve(tally());
+      }
+      function tryFinish() {
+        if (ng.voters.every(function (s) { return Object.prototype.hasOwnProperty.call(ng.votes, s); })) fin();
+      }
+      ng.voteResolve = fin; ng.checkVotes = tryFinish;
+      ng.timer = setTimeout(fin, ms);
+      ng.voters.forEach(function (s) {
+        var seat = T.table.seats[s];
+        if (seat && !seat.isHuman) {
+          setTimeout(function () {
+            if (T.nego !== ng || ng.phase !== 'vote') return;
+            if (Object.prototype.hasOwnProperty.call(ng.votes, s)) return;
+            ng.votes[s] = Math.random() < 0.68;
+            pushAll();
+            tryFinish();
+          }, 700 + Math.random() * 900);
+        }
+      });
+      pushAll();
+    });
+  }
+
+  function castVote(ti, agree) {
+    var ng = T.nego;
+    if (!ng || ng.phase !== 'vote') return;
+    if (ng.voters.indexOf(ti) < 0) return;
+    if (Object.prototype.hasOwnProperty.call(ng.votes, ti)) return;
+    ng.votes[ti] = !!agree;
+    pushAll();
+    if (ng.checkVotes) ng.checkVotes();
+  }
+
+  function onRemoteRunPick(payload) {
+    if (T.role !== 'host' || !T.nego || !payload) return;
+    var ti = T.map.indexOf(payload.seatNo);
+    if (ti < 0 || ti !== T.nego.proposer || T.nego.phase !== 'propose') return;
+    if (T.nego.pickResolve) T.nego.pickResolve(Math.max(1, Math.min(3, payload.n | 0)));
+  }
+  function onRemoteRunVote(payload) {
+    if (T.role !== 'host' || !T.nego || !payload) return;
+    var ti = T.map.indexOf(payload.seatNo);
+    if (ti < 0) return;
+    castVote(ti, payload.agree);
+  }
+
+  async function negotiateRuns(h) {
+    var order = (h.seqAllin || []).slice();
+    if (!order.length) {
+      h.ss.forEach(function (s) { if (s.allIn && !s.folded && s.cards && s.cards.length === 2) order.push(s.seat); });
+    }
+    if (!order.length) return 1;
+    var inPlay = [];
+    h.ss.forEach(function (s) { if (!s.folded && s.cards && s.cards.length === 2) inPlay.push(s.seat); });
+
+    var ng = { order: order, inPlay: inPlay, phase: 'propose', round: 0, proposer: order[0],
+      n: 0, voters: [], votes: {}, proposals: [], deadline: 0, timer: null,
+      pickResolve: null, voteResolve: null, checkVotes: null };
+    T.nego = ng;
+
+    for (var r = 0; r < order.length; r++) {
+      var p = order[r];
+      var voters = inPlay.filter(function (s) { return s !== p; });
+      ng.phase = 'propose'; ng.round = r; ng.proposer = p; ng.n = 0;
+      ng.voters = voters; ng.votes = {}; ng.deadline = Date.now() + 15000;
+      pushAll();
+
+      var n;
+      var pSeat = T.table.seats[p];
+      if (pSeat && !pSeat.isHuman) {
+        await sleep(900);
+        if (!T.running) { T.nego = null; return 1; }
+        n = aiPickRuns();
+      } else {
+        n = await waitNegoPick(15000);
+      }
+      if (!T.running) { T.nego = null; return 1; }
+      n = Math.max(1, Math.min(3, Math.floor(n) || 1));
+      ng.proposals.push(n);
+
+      ng.phase = 'vote'; ng.n = n; ng.votes = {}; ng.deadline = Date.now() + 15000;
+      pushAll();
+      var res = await waitNegoVotes(15000);
+      if (!T.running) { T.nego = null; return n; }
+
+      if (res.total === 0 || res.agree * 2 > res.total) {
+        T.table.log('发牌次数商定：发 ' + n + ' 次（' + res.agree + '/' + res.total + ' 同意）', 'street');
+        T.nego = null;
+        return n;
+      }
+      T.table.log('发 ' + n + ' 次的提议没过半（' + res.agree + '/' + res.total + '），换下一位决定', 'muted');
+    }
+
+    var pick = ng.proposals.length ? ng.proposals[Math.floor(Math.random() * ng.proposals.length)] : 1;
+    T.table.log('没有达成一致，在提过的方案里随机：发 ' + pick + ' 次', 'street');
+    T.nego = null;
+    return pick;
+  }
+
+  function sendRunPick(n) {
+    if (T.role === 'host') {
+      if (T.nego && T.nego.pickResolve) T.nego.pickResolve(Math.max(1, Math.min(3, n | 0)));
+      return;
+    }
+    if (T.pub) T.pub.send({ type: 'broadcast', event: 'runpick', payload: { seatNo: T.mySeatNo, n: n | 0 } });
+    if (T.snap && T.snap.run) { T.snap.run.canPropose = false; T.snap.run.picked = n | 0; render(); }
+  }
+  function sendRunVote(agree) {
+    if (T.role === 'host') { castVote(T.myIdx, agree); return; }
+    if (T.pub) T.pub.send({ type: 'broadcast', event: 'runvote', payload: { seatNo: T.mySeatNo, agree: !!agree } });
+    if (T.snap && T.snap.run) { T.snap.run.canVote = false; T.snap.run.myVoted = !!agree; render(); }
   }
 
   function onRemoteAction(payload) {
@@ -312,7 +447,8 @@
       var L = h.legalActions(forIdx);
       snap.legal = L ? {
         toCall: L.toCall, canCheck: L.canCheck, canCall: L.canCall, canRaise: L.canRaise,
-        minRaiseTo: L.minRaiseTo, maxRaiseTo: L.maxRaiseTo, pot: L.pot, streetBet: L.streetBet
+        minRaiseTo: L.minRaiseTo, maxRaiseTo: L.maxRaiseTo, pot: L.pot, streetBet: L.streetBet,
+        currentBet: L.currentBet, chips: L.maxRaiseTo - L.streetBet
       } : null;
     }
 
@@ -338,6 +474,25 @@
         summary: h.result.summary || [],
         safe: h.result.safe || null,
         runs: h.result.runs ? h.result.runs.length : 1
+      };
+    }
+    // 全下发牌次数：提案 / 投票进度（按接收者定制）
+    if (T.nego && T.role === 'host') {
+      var ng = T.nego;
+      var agreeN = 0;
+      ng.voters.forEach(function (s) { if (ng.votes[s] === true) agreeN++; });
+      var votedN = 0;
+      ng.voters.forEach(function (s) { if (Object.prototype.hasOwnProperty.call(ng.votes, s)) votedN++; });
+      snap.run = {
+        phase: ng.phase, proposer: ng.proposer,
+        proposerName: (t.seats[ng.proposer] || {}).name || ('座位' + ng.proposer),
+        n: ng.n, round: ng.round,
+        voters: ng.voters.length, voted: votedN, agree: agreeN,
+        canPropose: (ng.phase === 'propose' && ng.proposer === forIdx),
+        canVote: (ng.phase === 'vote' && ng.voters.indexOf(forIdx) >= 0 && !Object.prototype.hasOwnProperty.call(ng.votes, forIdx)),
+        myVoted: Object.prototype.hasOwnProperty.call(ng.votes, forIdx) ? !!ng.votes[forIdx] : null,
+        picks: ng.proposals.slice(),
+        left: Math.max(0, Math.ceil((ng.deadline - Date.now()) / 1000))
       };
     }
     snap.logs = t.logs.slice(-60);
@@ -571,39 +726,37 @@
 
     if (snap.ended) {
       noteHtml = '本手结束，下一手马上开始…';
-    } else if (snap.awaitRun) {
-      if (isHost) {
-        btnHtml = '<button class="primary" id="pkR1">发 1 次</button>' +
-          '<button id="pkR2">发 2 次</button>' +
-          '<button id="pkR3">发 3 次</button>';
-        noteHtml = '全部全下！选发牌次数（15 秒不选默认发 1 次）';
+    } else if (snap.run) {
+      var rn = snap.run;
+      if (rn.phase === 'propose') {
+        noteHtml = rn.canPropose ? ('你先全下了·选发牌次数（' + rn.left + ' 秒）')
+          : (esc(rn.proposerName) + ' 先全下·正在选发牌次数…');
       } else {
-        noteHtml = '全部全下，等房主选发牌次数…';
+        noteHtml = esc(rn.proposerName) + ' 提议发 ' + rn.n + ' 次·同意 ' + rn.agree + '/' + rn.voters;
       }
+    } else if (snap.awaitRun) {
+      noteHtml = '全体全下·正在协商发牌次数…';
     } else if (legal && snap.toAct === me) {
       var can = [];
       can.push('<button class="fold" id="pkFold">弃牌</button>');
-      if (legal.canCheck) can.push('<button class="primary" id="pkCheck">过牌</button>');
+      can.push('<button class="primary" id="pkCheck"' + (legal.canCheck ? '' : ' disabled') + '>过牌</button>');
       var needCall = 0;
-      if (legal.canCall) {
-        needCall = Math.min(legal.toCall, myS ? myS.chips : 0);
-        can.push('<button class="primary" id="pkCall">跟注 ' + money(needCall) + '</button>');
-      }
-      if (legal.canRaise) {
-        can.push('<button id="pkRaise">加注</button>');
-        can.push('<button id="pkAllin">全下</button>');
-      }
+      if (legal.canCall) needCall = Math.min(legal.toCall, myS ? myS.chips : 0);
+      can.push('<button class="primary" id="pkCall"' + (legal.canCall ? '' : ' disabled') + '>跟注' +
+        (legal.canCall ? ' ' + money(needCall) : '') + '</button>');
+      can.push('<button id="pkAllin"' + (legal.canRaise ? '' : ' disabled') + '>全下</button>');
+      can.push('<button class="primary" id="pkRaise"' + (legal.canRaise ? '' : ' disabled') + '>' +
+        (legal.canRaise ? ('加注到 ' + money(legal.minRaiseTo)) : '加注') + '</button>');
       btnHtml = can.join('');
       noteHtml = '轮到你了·底池 ' + money(snap.pot || 0) +
         (needCall > 0 ? '·需跟 ' + money(needCall) : '·可以过牌');
-      if (legal.canRaise) {
-        var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
-        raiseHtml = (hi > lo ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
-          '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
-          '<button class="q" data-frac="0.5">½池</button>' +
-          '<button class="q" data-frac="1">1池</button>' +
-          '<button class="q" data-frac="2">2池</button>';
-      }
+      var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
+      raiseHtml = ((legal.canRaise && hi > lo) ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
+        '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
+        '<button class="q" data-frac="0.5"' + (legal.canRaise ? '' : ' disabled') + '>½池</button>' +
+        '<button class="q" data-frac="0.75"' + (legal.canRaise ? '' : ' disabled') + '>¾池</button>' +
+        '<button class="q" data-frac="1"' + (legal.canRaise ? '' : ' disabled') + '>1池</button>' +
+        '<button class="q" data-frac="1.5"' + (legal.canRaise ? '' : ' disabled') + '>超池</button>';
     } else {
       var who = (snap.toAct >= 0 && snap.seats[snap.toAct]) ? snap.seats[snap.toAct].name : '';
       noteHtml = (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…');
@@ -677,23 +830,33 @@
       (raiseHtml ? '<div class="pk-raise">' + raiseHtml + '</div>' : '') +
       '</div>' +
       '</div>' +
+      runModalHtml(snap) +
       '</div>';
 
     // 绑定
     document.body.classList.add('pk-full');
     var lg = $('pkLog'); if (lg) lg.scrollTop = lg.scrollHeight;
     var st = $('pkStop'); if (st) st.onclick = hostStop;
-    var b1 = $('pkR1'), b2 = $('pkR2'), b3 = $('pkR3');
-    if (b1) b1.onclick = function () { chooseRuns(1); };
-    if (b2) b2.onclick = function () { chooseRuns(2); };
-    if (b3) b3.onclick = function () { chooseRuns(3); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-run]'), function (b) {
+      b.onclick = function () { sendRunPick(Number(b.getAttribute('data-run'))); };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-runvote]'), function (b) {
+      b.onclick = function () { sendRunVote(b.getAttribute('data-runvote') === '1'); };
+    });
     var f = $('pkFold'); if (f) f.onclick = function () { doAction({ type: 'fold' }); };
     var ck = $('pkCheck'); if (ck) ck.onclick = function () { doAction({ type: 'check' }); };
     var cl = $('pkCall'); if (cl) cl.onclick = function () { doAction({ type: 'call' }); };
     var ra = $('pkRaise');
     var rg = $('pkRange');
     if (rg) {
-      rg.oninput = function () { var v = $('pkVal'); if (v) v.textContent = money(rg.value); };
+      rg.oninput = function () {
+        var v = $('pkVal'); if (v) v.textContent = money(rg.value);
+        if (ra && legal) {
+          var val = Number(rg.value);
+          ra.textContent = (val >= legal.maxRaiseTo) ? ('全下 ' + money(val))
+            : ((legal.currentBet > 0 ? '加注到 ' : '下注 ') + money(val));
+        }
+      };
       if (ra) ra.onclick = function () { doAction({ type: 'raise', amount: Number(rg.value) }); };
     }
     var al = $('pkAllin'); if (al) al.onclick = function () { doAction({ type: 'allin' }); };
@@ -701,11 +864,63 @@
       btn.onclick = function () {
         if (!legal) return;
         var frac = Number(btn.getAttribute('data-frac'));
-        var target = Math.round(legal.streetBet + (snap.pot + legal.toCall) * frac / 10) * 10;
+        var base = Number(legal.currentBet || 0);
+        var target = Math.round(base + frac * (snap.pot || 0));
         target = Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, target));
         if (rg) { rg.value = target; rg.oninput(); }
       };
     });
+
+    // 发牌次数弹窗倒计时
+    if (T.runTick) { clearInterval(T.runTick); T.runTick = null; }
+    var leftEl = $('pkRunLeft');
+    if (leftEl) {
+      var startLeft = Number(leftEl.getAttribute('data-left')) || 0;
+      var t0 = Date.now();
+      T.runTick = setInterval(function () {
+        var e2 = $('pkRunLeft');
+        if (!e2) { clearInterval(T.runTick); T.runTick = null; return; }
+        var left = Math.max(0, startLeft - Math.round((Date.now() - t0) / 1000));
+        e2.textContent = left + ' 秒';
+      }, 500);
+    }
+  }
+
+  // 全下发牌次数弹窗
+  function runModalHtml(snap) {
+    var r = snap.run;
+    if (!r) return '';
+    var title = '', sub = '', btns = '';
+    if (r.phase === 'propose') {
+      if (r.canPropose) {
+        title = '你先全下了，由你决定发几次';
+        sub = '其他人会投票，<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不选则随机';
+        btns = '<button class="primary" data-run="1">发 1 次</button>' +
+          '<button data-run="2">发 2 次</button>' +
+          '<button data-run="3">发 3 次</button>';
+      } else {
+        title = esc(r.proposerName) + ' 先全下，正在决定发几次';
+        sub = '等他选好会弹窗让你投票';
+      }
+    } else if (r.phase === 'vote') {
+      if (r.canVote) {
+        title = esc(r.proposerName) + ' 提议发 ' + r.n + ' 次';
+        sub = '同意人数需过半，<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不投视为不同意';
+        btns = '<button class="primary" data-runvote="1">同意</button><button data-runvote="0">不同意</button>';
+      } else if (r.myVoted !== null) {
+        title = '已投 ' + (r.myVoted ? '同意' : '不同意') + '（提议发 ' + r.n + ' 次）';
+        sub = '已投 ' + r.voted + '/' + r.voters + ' 人，同意 ' + r.agree + ' 人';
+      } else {
+        title = esc(r.proposerName) + ' 提议发 ' + r.n + ' 次，正在投票';
+        sub = '已投 ' + r.voted + '/' + r.voters + ' 人，同意 ' + r.agree + ' 人';
+      }
+    }
+    if (!title) return '';
+    return '<div class="pk-modal"><div class="pk-mbox">' +
+      '<div class="pk-mt">' + title + '</div>' +
+      '<div class="pk-ms">' + sub + '</div>' +
+      '<div class="pk-mb">' + btns + '</div>' +
+      '</div></div>';
   }
 
   function doAction(action) {
@@ -722,7 +937,8 @@
     if (T.role !== 'host') return;
     T.running = false;
     Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
-    if (T.runsResolve) { clearTimeout(T.runsTimer); var rr = T.runsResolve; T.runsResolve = null; try { rr(1); } catch (e) {} }
+    if (T.nego && T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} }
+    T.nego = null;
     try {
       var t = T.table;
       for (var i = 0; i < T.map.length; i++) {
@@ -741,7 +957,7 @@
   function leave() {
     T.running = false;
     Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
-    if (T.runsResolve) { clearTimeout(T.runsTimer); T.runsResolve = null; }
+    if (T.nego) { if (T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} } T.nego = null; }
     closeChannels();
     T.active = false; T.snap = null; T.table = null; T.role = 'guest';
     document.body.classList.remove('pk-full');
@@ -752,7 +968,7 @@
     hostStop: hostStop,
     leave: leave,
     watch: watch,
-    chooseRuns: chooseRuns,
+    chooseRuns: sendRunPick,
     isActive: function () { return T.active; },
     render: render,
     debug: function () {
