@@ -1,0 +1,734 @@
+/* 德州扑克 · 联机版牌桌
+   房主权威：房主浏览器里跑 HoldemTable，通过 Supabase broadcast 分发状态
+   频道：game:{房间码} 公共状态 + 动作上行；game:{房间码}:{座位号} 只发该座位的手牌
+   外观与单机版同一套：绿毡椭圆桌 / 座位环绕 / 金边庄家圆盘 / 牌面 SVG */
+(function () {
+  'use strict';
+
+  var P = window.Poker, AI = window.AI;
+  if (!P || !AI) { console.error('[table] 引擎没加载'); return; }
+
+  var T = {
+    active: false, role: 'guest', code: null,
+    mySeatNo: 0, myIdx: -1,
+    table: null, running: false,
+    waiters: {}, seatCh: {}, pub: null, seatSub: null,
+    snap: null, map: [], snapMe: -1,
+    runsResolve: null, runsTimer: null,
+    equity: null, eqKey: ''
+  };
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function $(id) { return document.getElementById(id); }
+  function money(n) { return (n || 0).toLocaleString('en-US'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  function toast(m) { if (window.Lobby && Lobby.toast) Lobby.toast(m); }
+  function sb() { return window.Lobby.sb(); }
+
+  function loadCss() {
+    if (document.getElementById('pk-css')) return;
+    var l = document.createElement('link');
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=1';
+    document.head.appendChild(l);
+  }
+
+  /* ---------------- 牌面 ---------------- */
+  var SUIT_SVG = {
+    s: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.6C12 1.6 21.2 11.2 21.2 15.1C21.2 18 19.1 20 16.6 20C14.4 20 12.9 18.6 12.4 17.5L14.9 22.2H9.1L11.6 17.5C11.1 18.6 9.6 20 7.4 20C4.9 20 2.8 18 2.8 15.1C2.8 11.2 12 1.6 12 1.6Z"/></svg>',
+    c: '<svg viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="6.6" r="4.4"/><circle fill="currentColor" cx="5.6" cy="13.8" r="4.4"/><circle fill="currentColor" cx="18.4" cy="13.8" r="4.4"/><path fill="currentColor" d="M9.5 15.6H14.5L17 22.4H7Z"/></svg>',
+    h: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.8C12 21.8 2.6 15.1 2.6 8.8C2.6 5.1 5.5 2.7 8.6 2.7C10.5 2.7 11.5 3.8 12 4.8C12.5 3.8 13.5 2.7 15.4 2.7C18.5 2.7 21.4 5.1 21.4 8.8C21.4 15.1 12 21.8 12 21.8Z"/></svg>',
+    d: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.2L21.5 12L12 21.8L2.5 12Z"/></svg>'
+  };
+
+  function pcard(c, up, extra) {
+    if (!c) return '<div class="pcard slot"></div>';
+    if (!up) return '<div class="pcard back"></div>';
+    var red = (c.s === 'h' || c.s === 'd');
+    return '<div class="pcard ' + (red ? 'red ' : '') + (extra || '') + '">' +
+      '<span class="rank">' + (P.RANK_SYM[c.r] || c.r) + '</span>' +
+      '<span class="pip">' + (SUIT_SVG[c.s] || '') + '</span></div>';
+  }
+
+  /* ---------------- 座位坐标（自己永远在正下方） ---------------- */
+  var RINGS = {
+    2: [[50, 87], [50, 13]],
+    3: [[50, 87], [15, 25], [85, 25]],
+    4: [[50, 87], [9, 60], [50, 13], [91, 60]],
+    5: [[50, 87], [10, 68], [28, 13], [72, 13], [90, 68]],
+    6: [[50, 87], [10, 74], [17, 28], [50, 13], [83, 28], [90, 74]]
+  };
+  function seatPos(i, n, me) {
+    var ring = RINGS[n] || RINGS[6];
+    var k = (me >= 0) ? ((i - me + n) % n) : (i % n);
+    var p = ring[k % ring.length];
+    return { x: p[0], y: p[1] };
+  }
+
+  /* ---------------- 最大牌型高亮 ---------------- */
+  function combos5(cards) {
+    var out = [], n = cards.length;
+    for (var a = 0; a < n - 4; a++) for (var b = a + 1; b < n - 3; b++)
+      for (var c = b + 1; c < n - 2; c++) for (var d = c + 1; d < n - 1; d++)
+        for (var e = d + 1; e < n; e++) out.push([cards[a], cards[b], cards[c], cards[d], cards[e]]);
+    return out;
+  }
+  function bestFive(cards) {
+    if (!cards || cards.length < 5) return null;
+    var best = null, bestHand = null;
+    combos5(cards).forEach(function (five) {
+      var h = P.eval7(five);
+      if (!bestHand || P.cmpHand(h, bestHand) > 0) { bestHand = h; best = five; }
+    });
+    return best;
+  }
+
+  /* ---------------- 频道 ---------------- */
+  async function openChannels() {
+    closeChannels();
+    var code = T.code;
+    T.pub = sb().channel('game:' + code, { config: { broadcast: { self: true } } });
+    T.pub.on('broadcast', { event: 'state' }, function (m) { onState(m.payload); });
+    T.pub.on('broadcast', { event: 'action' }, function (m) { onRemoteAction(m.payload); });
+    T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
+    await T.pub.subscribe();
+
+    if (T.mySeatNo) {
+      T.seatSub = sb().channel('game:' + code + ':' + T.mySeatNo, { config: { broadcast: { self: false } } });
+      T.seatSub.on('broadcast', { event: 'priv' }, function (m) { onPriv(m.payload); });
+      await T.seatSub.subscribe();
+    }
+  }
+  function closeChannels() {
+    if (T.pub) { try { sb().removeChannel(T.pub); } catch (e) {} T.pub = null; }
+    if (T.seatSub) { try { sb().removeChannel(T.seatSub); } catch (e) {} T.seatSub = null; }
+    Object.keys(T.seatCh).forEach(function (k) { try { sb().removeChannel(T.seatCh[k]); } catch (e) {} });
+    T.seatCh = {};
+  }
+
+  /* ---------------- host ---------------- */
+  async function hostStart(opts) {
+    var lobby = window.Lobby;
+    var rows = lobby.getSeats().slice().sort(function (a, b) { return a.seat_no - b.seat_no; });
+    if (rows.length < 2) { toast('至少两个人（含 AI）才能开局'); return; }
+    var alive = rows.filter(function (s) { return s.chips > 0; });
+    if (alive.length < 2) { toast('有座位筹码为 0，先从仓库补满再开局'); return; }
+
+    T.role = 'host';
+    T.code = lobby.getRoom();
+    T.map = alive.map(function (s) { return s.seat_no; });
+    var myProfileId = lobby.getProfile().id;
+    T.mySeatNo = (alive.filter(function (s) { return s.profile_id === myProfileId; })[0] || {}).seat_no || 0;
+    T.myIdx = T.map.indexOf(T.mySeatNo);
+
+    loadCss();
+    await openChannels();
+    for (var i = 0; i < alive.length; i++) {
+      var sNo = alive[i].seat_no;
+      if (!alive[i].is_ai) {
+        var ch = sb().channel('game:' + T.code + ':' + sNo, { config: { broadcast: { self: false } } });
+        await ch.subscribe();
+        T.seatCh[sNo] = ch;
+      }
+    }
+
+    T.table = new P.HoldemTable({
+      sb: 10, bb: 20, startStack: 2000,
+      safeChance: (opts && opts.safeChance !== undefined) ? opts.safeChance : undefined,
+      forceSafe: !!(opts && opts.forceSafe),
+      seats: alive.map(function (s) {
+        return { name: s.nickname || ('座位' + s.seat_no), isHuman: !s.is_ai, chips: Math.max(0, s.chips) };
+      })
+    });
+    T.table.log('牌局开始', 'hand');
+
+    T.active = true; T.running = true;
+    render();
+    hostLoop();
+  }
+
+  async function hostLoop() {
+    var t = T.table;
+    var idle = 0;
+    while (T.running) {
+      try {
+        if (!t.hand || t.hand.ended) {
+          await sleep(t.handNo === 0 ? 500 : 2000);
+          if (!T.running) break;
+          t.startHand();
+          pushAll();
+          await sleep(420);
+          idle = 0;
+          continue;
+        }
+        var h = t.hand;
+
+        // 全下后等房主选发牌次数
+        if (h.awaitRunChoice) {
+          pushAll();
+          var n = 1;
+          if (T.myIdx >= 0) n = await waitRunsChoice();
+          if (!T.running) break;
+          h.runOutTimes(n);
+          pushAll();
+          await sleep(700);
+          idle = 0;
+          continue;
+        }
+
+        var idx = h.nextToAct;
+        if (idx < 0 || idx >= t.seats.length) {
+          idle++;
+          if (idle > 25) {
+            idle = 0;
+            try { h.runOutTimes(1); } catch (e) { h.ended = true; }
+            pushAll();
+          } else {
+            await sleep(200);
+          }
+          continue;
+        }
+        idle = 0;
+
+        var seat = t.seats[idx];
+        if (seat.isHuman) {
+          var act = await waitAction(idx);
+          if (!T.running) break;
+          try { h.act(idx, act); } catch (e) { console.warn('[table] act', e); }
+          pushAll();
+          await sleep(200);
+        } else {
+          await sleep(400 + Math.random() * 800);
+          if (!T.running) break;
+          var a = null;
+          try { a = AI.decide(t, h, idx, {}); } catch (e) { a = null; }
+          if (!a) { var L0 = h.legalActions(idx); a = (L0 && L0.canCheck) ? { type: 'check' } : { type: 'fold' }; }
+          try { h.act(idx, a); } catch (e) { console.warn('[table] ai act', e); }
+          pushAll();
+          await sleep(200);
+        }
+      } catch (e) {
+        console.error('[table] loop error', e);
+        await sleep(800);
+      }
+    }
+  }
+
+  function waitAction(idx) {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () {
+        delete T.waiters[idx];
+        var L = T.table && T.table.hand ? T.table.hand.legalActions(idx) : null;
+        resolve(L && L.canCheck ? { type: 'check' } : { type: 'fold' });
+        toast('超时自动' + (L && L.canCheck ? '过牌' : '弃牌'));
+      }, 22000);
+      T.waiters[idx] = { resolve: resolve, timer: timer };
+      pushAll();
+    });
+  }
+
+  function submitAction(tableIdx, action) {
+    var w = T.waiters[tableIdx];
+    if (!w) return false;
+    clearTimeout(w.timer);
+    delete T.waiters[tableIdx];
+    w.resolve(action);
+    return true;
+  }
+
+  function waitRunsChoice() {
+    return new Promise(function (resolve) {
+      T.runsResolve = resolve;
+      T.runsTimer = setTimeout(function () {
+        var r = T.runsResolve; T.runsResolve = null;
+        if (r) r(1);
+      }, 15000);
+      pushAll();
+    });
+  }
+  function chooseRuns(n) {
+    if (!T.runsResolve) return;
+    var r = T.runsResolve;
+    T.runsResolve = null;
+    clearTimeout(T.runsTimer);
+    r(Math.max(1, Math.min(3, n | 0)));
+  }
+
+  function onRemoteAction(payload) {
+    if (T.role !== 'host' || !T.table || !payload) return;
+    var ti = T.map.indexOf(payload.seatNo);
+    if (ti < 0) return;
+    var L = T.table.hand && T.table.hand.legalActions(ti);
+    if (!L) return;
+    var a = payload.action || {};
+    var safe = { type: a.type };
+    if (a.type === 'raise' || a.type === 'allin') {
+      var amt = Number(a.amount);
+      if (!isFinite(amt)) amt = L.minRaiseTo;
+      safe.amount = Math.max(L.minRaiseTo, Math.min(L.maxRaiseTo, Math.round(amt)));
+      if (!L.canRaise) safe.type = L.canCheck ? 'check' : (L.canCall ? 'call' : 'fold');
+    }
+    if (safe.type === 'check' && !L.canCheck) safe.type = 'fold';
+    if (safe.type === 'call' && !L.canCall) safe.type = L.canCheck ? 'check' : 'fold';
+    submitAction(ti, safe);
+  }
+
+  /* ---------------- 快照 ---------------- */
+  function raw(cs) { return (cs || []).map(function (c) { return { r: c.r, s: c.s }; }); }
+
+  function buildSnap(forIdx) {
+    var t = T.table, h = t.hand;
+    var snap = {
+      handNo: t.handNo,
+      street: h ? h.street : 'preflop',
+      streetCn: h ? (P.STREET_CN[h.street] || '') : '',
+      board: h ? raw(h.board) : [],
+      boardLen: h ? h.board.length : 0,
+      pot: t.currentPot(),
+      pots: (function () {
+        try { return t.potBreakdown().map(function (p) { return { label: p.label, amount: p.amount, kind: p.kind }; }); } catch (e) { return []; }
+      })(),
+      ended: !!(h && h.ended),
+      toAct: h ? h.nextToAct : -1,
+      awaitRun: !!(h && h.awaitRunChoice),
+      button: t.buttonIndex,
+      n: t.seats.length,
+      map: T.map.slice(),
+      seats: t.seats.map(function (s, i) {
+        var ss = h ? h.ss[i] : null;
+        return {
+          name: s.name, chips: s.chips, isAi: !s.isHuman,
+          bet: ss ? ss.streetBet : 0,
+          folded: ss ? ss.folded : false,
+          allIn: ss ? ss.allIn : false,
+          last: ss && ss.lastAction ? ss.lastAction : '',
+          cards: null, handText: '', win: false
+        };
+      }),
+      me: forIdx
+    };
+
+    if (h && forIdx >= 0 && h.ss[forIdx]) {
+      snap.seats[forIdx].cards = raw(h.ss[forIdx].cards);
+      var L = h.legalActions(forIdx);
+      snap.legal = L ? {
+        toCall: L.toCall, canCheck: L.canCheck, canCall: L.canCall, canRaise: L.canRaise,
+        minRaiseTo: L.minRaiseTo, maxRaiseTo: L.maxRaiseTo, pot: L.pot, streetBet: L.streetBet
+      } : null;
+    }
+
+    // 摊牌 / 结算
+    if (h && h.showdown) {
+      h.showdown.forEach(function (sd) {
+        if (!snap.seats[sd.seat]) return;
+        snap.seats[sd.seat].cards = raw(sd.cards);
+        snap.seats[sd.seat].handText = sd.text;
+      });
+      snap.showdown = true;
+    }
+    if (h && h.result) {
+      var winSeats = [];
+      (h.result.potDetails || []).forEach(function (p) {
+        var line = (p.runs && p.runs.length) ? p.runs[p.runs.length - 1].seats : p.seats;
+        winSeats = winSeats.concat(line || []);
+      });
+      winSeats.forEach(function (i) { if (snap.seats[i]) snap.seats[i].win = true; });
+      snap.result = {
+        pot: h.result.pot, byFold: h.result.byFold,
+        pots: (h.result.pots || []).map(function (p) { return { label: p.label, amount: p.amount }; }),
+        summary: h.result.summary || [],
+        safe: h.result.safe || null,
+        runs: h.result.runs ? h.result.runs.length : 1
+      };
+    }
+    return snap;
+  }
+
+  function pushAll() {
+    if (T.role !== 'host' || !T.pub) return;
+    T.pub.send({ type: 'broadcast', event: 'state', payload: buildSnap(-1) });
+    T.map.forEach(function (seatNo, ti) {
+      var ch = T.seatCh[seatNo];
+      if (ch) ch.send({ type: 'broadcast', event: 'priv', payload: buildSnap(ti) });
+    });
+    T.snap = buildSnap(T.myIdx);
+    render();
+  }
+
+  /* ---------------- guest ---------------- */
+  function onState(payload) {
+    if (!payload) return;
+    if (!T.active) {
+      T.active = true; T.role = 'guest';
+      T.code = Lobby.getRoom();
+      T.mySeatNo = Lobby.mySeatNo();
+      T.map = payload.map || [];
+      T.myIdx = T.map.indexOf(T.mySeatNo);
+      loadCss();
+      if (!T.seatSub && T.mySeatNo) {
+        T.seatSub = sb().channel('game:' + T.code + ':' + T.mySeatNo, { config: { broadcast: { self: false } } });
+        T.seatSub.on('broadcast', { event: 'priv' }, function (m) { onPriv(m.payload); });
+        T.seatSub.subscribe();
+      }
+    }
+    if (!T.snap || T.snap.me < 0) T.snap = payload;
+    render();
+  }
+
+  function onPriv(payload) {
+    if (!payload) return;
+    T.snap = payload;
+    T.active = true;
+    render();
+  }
+
+  function onClosed() {
+    T.active = false; T.running = false; T.snap = null; T.table = null;
+    toast('牌局已结束');
+    if (window.Lobby.refreshAndRenderRoom) Lobby.refreshAndRenderRoom();
+  }
+
+  function guestAction(type, amount) {
+    if (!T.pub) return;
+    T.pub.send({ type: 'broadcast', event: 'action', payload: { seatNo: T.mySeatNo, action: { type: type, amount: amount } } });
+    render();
+  }
+
+  async function watch() {
+    if (T.role === 'host') return;
+    T.role = 'guest';
+    T.code = window.Lobby.getRoom();
+    T.mySeatNo = window.Lobby.mySeatNo();
+    if (T.pub) return;
+    T.pub = sb().channel('game:' + T.code, { config: { broadcast: { self: false } } });
+    T.pub.on('broadcast', { event: 'state' }, function (m) { onState(m.payload); });
+    T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
+    await T.pub.subscribe();
+  }
+
+  /* ---------------- 胜率 ---------------- */
+  function eqText(snap) {
+    if (!snap || snap.ended || snap.me < 0) return null;
+    var me = snap.seats[snap.me];
+    if (!me || me.folded || !me.cards || me.cards.length !== 2) return null;
+    var alive = snap.seats.filter(function (s) { return !s.folded; }).length - 1;
+    if (alive <= 0) return null;
+    var key = snap.handNo + '|' + snap.boardLen + '|' + alive + '|' + me.cards.map(function (c) { return c.r + c.s; }).join('');
+    if (key !== T.eqKey) {
+      T.eqKey = key;
+      try { T.equity = P.simulateEquity(me.cards, snap.board, alive, 300, Math.random); }
+      catch (e) { T.equity = null; }
+    }
+    return T.equity;
+  }
+
+  /* ---------------- 底部手牌 ---------------- */
+  function myCardsHtml(snap) {
+    var me = snap.me;
+    if (me < 0 || !snap.seats[me]) return '';
+    var s = snap.seats[me];
+    if (!s.cards || s.cards.length !== 2) return '';
+    if (s.folded) return '<div class="pk-mycards"><div class="hand" style="color:#8a9c8f">已弃牌</div></div>';
+
+    var handTxt = s.handText || '';
+    if (!handTxt) {
+      try {
+        var all = s.cards.concat(snap.board || []);
+        if (all.length >= 5) handTxt = P.describeHand(P.eval7(all));
+      } catch (e) { handTxt = ''; }
+    }
+    var eqHtml = (T.equity != null && !snap.ended)
+      ? '<div class="eq">胜率 ' + (T.equity * 100).toFixed(1) + '%</div>' : '';
+
+    return '<div class="pk-mycards">' +
+      s.cards.map(function (c) { return pcard(c, true, s.win ? 'win' : ''); }).join('') +
+      '<div><div class="hand">' + esc(handTxt) + '</div>' + eqHtml + '</div></div>';
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function render() {
+    if (!T.active) return;
+    var view = $('view');
+    if (!view) return;
+    var snap = T.snap;
+    if (!snap) {
+      view.innerHTML = '<div class="card"><h1>牌桌准备中…</h1><p class="sub">等房主发牌</p></div>';
+      return;
+    }
+
+    var me = snap.me;
+    var n = snap.n || snap.seats.length;
+    var isHost = T.role === 'host';
+
+    if (!snap.ended) eqText(snap); else { T.equity = null; T.eqKey = ''; }
+
+    // ---- 座位 ----
+    var seatsHtml = '';
+    for (var i = 0; i < snap.seats.length; i++) {
+      var s = snap.seats[i];
+      var pos = seatPos(i, n, me);
+      var cls = 'pk-seat' + (i === me ? ' me' : '') + (snap.toAct === i && !snap.ended ? ' act' : '') +
+        (s.folded ? ' fold' : '') + (s.allIn ? ' allin' : '');
+
+      var showCards = (s.cards && s.cards.length) ? (i === me || snap.showdown) : false;
+      var cardsHtml = '';
+      if (s.cards && s.cards.length && i !== me) {
+        cardsHtml = '<div class="pk-cards">' + s.cards.map(function (c) {
+          var extra = [];
+          if (showCards && s.win) extra.push('win');
+          return pcard(c, showCards, extra.join(' '));
+        }).join('') + '</div>';
+      } else if (i !== me && !s.folded && !snap.ended && !snap.showdown) {
+        cardsHtml = '<div class="pk-cards"><div class="pcard back"></div><div class="pcard back"></div></div>';
+      }
+
+      // 动作标签 / 胜率
+      var tagCls = 'pk-tag', tagTxt = '&nbsp;';
+      if (s.folded) {
+        tagCls = 'pk-tag fold'; tagTxt = '弃牌';
+      } else if (s.allIn) {
+        tagCls = 'pk-tag allin'; tagTxt = '全下';
+      } else if (s.last) {
+        tagCls = (/加注|下注/.test(s.last) ? 'pk-tag raise' : 'pk-tag');
+        tagTxt = s.last + (s.bet > 0 && s.last !== '过牌' ? ' ' + money(s.bet) : '');
+      }
+
+      var dealer = (snap.button === i) ? '<div class="pk-dealer">D</div>' : '';
+
+      seatsHtml += '<div class="' + cls + '" style="left:' + pos.x + '%;top:' + pos.y + '%">' +
+        '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
+        '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
+        '<span class="ch">' + money(s.chips) + '</span></div></div>' +
+        cardsHtml +
+        '<div class="' + tagCls + '">' + tagTxt + '</div>' +
+        '</div>';
+
+      // 下注筹码
+      if (s.bet > 0) {
+        var bx = pos.x + (50 - pos.x) * 0.42;
+        var by = pos.y + (38 - pos.y) * 0.42;
+        seatsHtml += '<div class="pk-bet" style="left:' + bx + '%;top:' + by + '%"><span class="chip"></span>' + money(s.bet) + '</div>';
+      }
+    }
+
+    // ---- 公共牌 ----
+    var bestSet = null;
+    if (snap.ended && snap.board && snap.board.length >= 5) {
+      var all = snap.board.slice();
+      snap.seats.forEach(function (s) { if (s.cards && s.cards.length === 2 && !s.folded) all = all.concat(s.cards); });
+      var bf = bestFive(all);
+      if (bf) bestSet = bf.map(function (c) { return c.r + c.s; });
+    }
+    var boardHtml = '';
+    for (var bi = 0; bi < 5; bi++) {
+      var c = snap.board && snap.board[bi];
+      if (!c) { boardHtml += '<div class="pcard slot"></div>'; continue; }
+      var ex = (bestSet && bestSet.indexOf(c.r + c.s) >= 0) ? 'best' : '';
+      boardHtml += pcard(c, true, ex);
+    }
+
+    // ---- 底池 ----
+    var potHtml = '<div class="pk-pot"><span class="lbl">底池</span><span class="val">' + money(snap.pot) + '</span></div>';
+    if (snap.pots && snap.pots.length > 1) {
+      potHtml += '<div class="pk-sidepots">' + snap.pots.map(function (p) {
+        return '<span class="pk-sidepot"><b>' + esc(p.label) + '</b> ' + money(p.amount) + '</span>';
+      }).join('') + '</div>';
+    }
+
+    // ---- 宝箱 ----
+    var safeHtml = '';
+    if (snap.result && snap.result.safe) {
+      var sf = snap.result.safe;
+      var who = sf.split
+        ? (sf.parts || []).map(function (p) { return esc(p.name) + ' ' + money(p.prize); }).join('、')
+        : esc(sf.name) + ' 独得 ' + money(sf.prize);
+      safeHtml = '<div class="pk-safe show"><span class="ico">🎁</span>' +
+        '<span class="tx">宝箱 ' + who + (sf.reason ? '（' + esc(sf.reason) + '）' : '') + '</span></div>';
+    }
+
+    // ---- 结算横幅 ----
+    var bannerTxt = '';
+    if (snap.ended && snap.result) {
+      var winNames = snap.result.summary.filter(function (x) { return x.gain > 0; })
+        .map(function (x) { return (snap.seats[x.seat] ? snap.seats[x.seat].name : '') + ' +' + money(x.gain); });
+      bannerTxt = winNames.join('，') || '无人收池';
+      if (snap.result.byFold) bannerTxt += '（其余弃牌）';
+    }
+    var bannerHtml = '<div class="pk-banner' + (bannerTxt ? ' show' : '') + '">' + esc(bannerTxt) + '</div>';
+
+    // ---- 操作区 ----
+    var legal = snap.legal;
+    var actHtml = '';
+    var raiseHtml = '';
+    var paraHtml = myCardsHtml(snap);
+
+    if (snap.ended) {
+      actHtml = '<div class="pk-wait">本手结束，下一手马上开始…</div>';
+    } else if (snap.awaitRun) {
+      if (isHost) {
+        actHtml = '<div class="pk-wait">全部全下！选择发牌次数</div>' +
+          '<div class="pk-acts">' +
+          '<button class="primary" id="pkR1">发 1 次</button>' +
+          '<button id="pkR2">发 2 次</button>' +
+          '<button id="pkR3">发 3 次</button></div>' +
+          '<div class="pk-wait" style="font-size:11px">15 秒不选默认发 1 次</div>';
+      } else {
+        actHtml = '<div class="pk-wait">全部全下，等房主选发牌次数…</div>';
+      }
+    } else if (legal && snap.toAct === me) {
+      var can = [];
+      can.push('<button class="fold" id="pkFold">弃牌</button>');
+      if (legal.canCheck) can.push('<button class="primary" id="pkCheck">过牌</button>');
+      if (legal.canCall) {
+        var need = Math.min(legal.toCall, snap.seats[me] ? snap.seats[me].chips : 0);
+        can.push('<button class="primary" id="pkCall">跟注 ' + money(need) + '</button>');
+      }
+      if (legal.canRaise) {
+        can.push('<button id="pkRaise">加注</button>');
+        can.push('<button id="pkAllin">全下 ' + money(legal.maxRaiseTo) + '</button>');
+      }
+      actHtml = '<div class="pk-acts">' + can.join('') + '</div>';
+      if (legal.canRaise) {
+        var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
+        var potNow = snap.pot || 0;
+        raiseHtml = '<div class="pk-raise">' +
+          (hi > lo ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
+            '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
+          '<button class="q" data-frac="0.5">半池</button>' +
+          '<button class="q" data-frac="1">一池</button>' +
+          '<button class="q" data-frac="2">两池</button>' +
+          '</div>';
+      }
+      if (snap.seats[me] && snap.seats[me].handText) {
+        paraHtml = '';
+      }
+    } else {
+      var who = (snap.toAct >= 0 && snap.seats[snap.toAct]) ? snap.seats[snap.toAct].name : '';
+      actHtml = '<div class="pk-wait">' + (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…') + '</div>';
+    }
+
+    // ---- 结算明细 ----
+    var resHtml = '';
+    if (snap.result) {
+      var r = snap.result;
+      var lines = [];
+      lines.push('本手底池 <b>' + money(r.pot) + '</b>' + (r.byFold ? '（其余弃牌）' : ''));
+      (r.summary || []).forEach(function (x) {
+        var nm = snap.seats[x.seat] ? snap.seats[x.seat].name : ('座位' + x.seat);
+        if (x.gain > 0) lines.push(esc(nm) + ' 收 <b>' + money(x.gain) + '</b>（净 ' + (x.net >= 0 ? '+' : '') + money(x.net) + '）');
+        else if (x.refund > 0) lines.push(esc(nm) + ' 退回未跟注 ' + money(x.refund));
+      });
+      if (r.runs > 1) lines.push('分 ' + r.runs + ' 次发牌，桌面停在最后一次');
+      resHtml = '<div class="pk-res">' + lines.join('<br>') + '</div>';
+    }
+
+    view.innerHTML =
+      '<div class="card">' +
+      '<div class="pk-head">' +
+      '<h2>第 ' + snap.handNo + ' 手</h2>' +
+      '<span class="badge2">' + esc(snap.streetCn || '') + '</span>' +
+      '<span class="badge2">房间 ' + T.code + '</span>' +
+      '<div class="grow"></div>' +
+      (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>' : '') +
+      '</div>' +
+      safeHtml +
+      '<div class="pk-stage">' +
+      '<div class="pk-felt"></div>' +
+      potHtml +
+      '<div class="pk-board">' + boardHtml + '</div>' +
+      '<div class="pk-stageline">' + esc(snap.streetCn || '') + '</div>' +
+      bannerHtml +
+      '<div class="pk-seats">' + seatsHtml + '</div>' +
+      '</div>' +
+      paraHtml + actHtml + raiseHtml +
+      resHtml +
+      '</div>';
+
+    // 绑定
+    var st = $('pkStop'); if (st) st.onclick = hostStop;
+    var b1 = $('pkR1'), b2 = $('pkR2'), b3 = $('pkR3');
+    if (b1) b1.onclick = function () { chooseRuns(1); };
+    if (b2) b2.onclick = function () { chooseRuns(2); };
+    if (b3) b3.onclick = function () { chooseRuns(3); };
+    var f = $('pkFold'); if (f) f.onclick = function () { doAction({ type: 'fold' }); };
+    var ck = $('pkCheck'); if (ck) ck.onclick = function () { doAction({ type: 'check' }); };
+    var cl = $('pkCall'); if (cl) cl.onclick = function () { doAction({ type: 'call' }); };
+    var ra = $('pkRaise');
+    var rg = $('pkRange');
+    if (rg) {
+      rg.oninput = function () { var v = $('pkVal'); if (v) v.textContent = money(rg.value); };
+      if (ra) ra.onclick = function () { doAction({ type: 'raise', amount: Number(rg.value) }); };
+    }
+    var al = $('pkAllin'); if (al) al.onclick = function () { doAction({ type: 'allin' }); };
+    Array.prototype.forEach.call(document.querySelectorAll('.pk-raise .q'), function (btn) {
+      btn.onclick = function () {
+        if (!legal) return;
+        var frac = Number(btn.getAttribute('data-frac'));
+        var target = Math.round(legal.streetBet + (snap.pot + legal.toCall) * frac / 10) * 10;
+        target = Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, target));
+        if (rg) { rg.value = target; rg.oninput(); }
+      };
+    });
+  }
+
+  function doAction(action) {
+    if (T.role === 'host') {
+      if (!T.table || !T.table.hand) return;
+      submitAction(T.myIdx, action);
+    } else {
+      guestAction(action.type, action.amount);
+    }
+  }
+
+  /* ---------------- 结束 ---------------- */
+  async function hostStop() {
+    if (T.role !== 'host') return;
+    T.running = false;
+    Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
+    if (T.runsResolve) { clearTimeout(T.runsTimer); var rr = T.runsResolve; T.runsResolve = null; try { rr(1); } catch (e) {} }
+    try {
+      var t = T.table;
+      for (var i = 0; i < T.map.length; i++) {
+        await sb().from('seats').update({ chips: Math.max(0, t.seats[i].chips) }).eq('room_code', T.code).eq('seat_no', T.map[i]);
+      }
+    } catch (e) { console.warn('[table] sync chips', e); }
+
+    if (T.pub) T.pub.send({ type: 'broadcast', event: 'closed', payload: {} });
+    T.active = false; T.snap = null; T.table = null;
+    closeChannels();
+    toast('牌局结束，筹码已写回座位');
+    if (window.Lobby.refreshAndRenderRoom) Lobby.refreshAndRenderRoom();
+  }
+
+  function leave() {
+    T.running = false;
+    Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
+    if (T.runsResolve) { clearTimeout(T.runsTimer); T.runsResolve = null; }
+    closeChannels();
+    T.active = false; T.snap = null; T.table = null; T.role = 'guest';
+  }
+
+  window.Table = {
+    hostStart: hostStart,
+    hostStop: hostStop,
+    leave: leave,
+    watch: watch,
+    chooseRuns: chooseRuns,
+    isActive: function () { return T.active; },
+    render: render,
+    debug: function () {
+      var h = T.table && T.table.hand;
+      return {
+        role: T.role, running: T.running, active: T.active,
+        handNo: T.table ? T.table.handNo : null,
+        hasHand: !!h,
+        awaitRun: h ? !!h.awaitRunChoice : null,
+        nextToAct: h ? h.nextToAct : null,
+        ended: h ? !!h.ended : null,
+        street: h ? h.street : null,
+        safe: (T.table && T.table.hand && h.safe) ? h.safe : null,
+        snapEnded: T.snap ? T.snap.ended : null,
+        waiters: Object.keys(T.waiters)
+      };
+    }
+  };
+})();
