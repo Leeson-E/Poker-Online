@@ -489,4 +489,18 @@ body.pk-full main > .card {
   .pk-bar-r .pk-raise .q { padding: 1px 4px; font-size: 9.5px; line-height: 1.3; }
   .pk-bar-r .pk-bust { font-size: 9.5px; }
   #pkTopUp { padding: 3px 8px; font-size: 11px; }
+
+  /* 座位卡文字收紧：名字/筹码/动作标签三行贴在一起，整块更矮 */
+  .pk-seat { gap: 0; }
+  .pk-seat .row { gap: 3px; }
+  .pk-id { line-height: 1.02; }
+  .pk-id .nm { font-size: 9.5px; max-width: 46px; }
+  .pk-id .ch { font-size: 8.5px; }
+  .pk-tag { font-size: 8.5px; height: 11px; line-height: 11px; padding: 0 3px; border-radius: 3px; }
+  .pk-avatar { width: 20px; height: 20px; font-size: 9px; }
+  .pk-seat.me .pk-avatar { width: 23px; height: 23px; font-size: 10.5px; }
+  .pk-dealer { width: 15px; height: 15px; margin-top: -7.5px; left: -15px; font-size: 7.5px; }
+  /* 自己座位卡与手牌贴紧一点 */
+  .pk-seat.me { top: 70% !important; }
+  .pk-stage .pk-mycards { bottom: 14px; }
 }
