@@ -12,21 +12,19 @@
 
 .pk-felt {
   position: absolute;
-  inset: 9% 3% 12% 3%;
+  inset: 7% 3% 6% 3%;
   border-radius: 50% / 46%;
   background: radial-gradient(circle at 50% 38%, #227954 0%, #175b3c 38%, #0d3626 74%, #082018 100%);
   box-shadow:
     inset 0 0 90px rgba(0, 0, 0, .6),
     inset 0 0 0 2px rgba(236, 199, 119, .18),
-    0 0 0 10px #2a1a11,
-    0 0 0 11px #5b3a22,
-    0 20px 50px rgba(0, 0, 0, .55);
+    0 0 0 7px #2a1a11,
+    0 0 0 8px #5b3a22,
+    0 16px 40px rgba(0, 0, 0, .5);
 }
 .pk-felt::after {
-  content: 'TEXAS HOLD\'EM';
-  position: absolute; top: 11%; left: 50%; transform: translateX(-50%);
-  font-size: 10px; letter-spacing: 4px; color: rgba(255, 255, 255, .12); font-weight: 700;
-  white-space: nowrap;
+  content: '';
+  position: absolute; top: 10.5%; left: 50%;
 }
 
 /* 底池 */
@@ -177,15 +175,16 @@
 
 /* 下注筹码 */
 .pk-bet {
-  position: absolute; display: flex; align-items: center; gap: 3px;
-  padding: 1px 7px; border-radius: 999px;
+  position: absolute; display: flex; align-items: center; gap: 2px;
+  transform: translate(-50%, -50%);
+  padding: 0 6px; border-radius: 999px;
   background: rgba(4, 14, 10, .8);
   border: 1px solid rgba(255, 255, 255, .12);
-  font-size: 10.5px; color: #e8dcc0; font-variant-numeric: tabular-nums;
+  font-size: 9.5px; color: #e8dcc0; font-variant-numeric: tabular-nums;
   white-space: nowrap; z-index: 6;
 }
 .pk-bet .chip {
-  width: 7px; height: 7px; border-radius: 50%;
+  width: 6px; height: 6px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffe9b0, #d8a94a);
   box-shadow: 0 0 4px rgba(216, 169, 74, .6);
 }
@@ -243,17 +242,17 @@
 }
 .pk-res b { color: #ecc777; }
 
-.pk-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
-.pk-head h2 { font-size: 15px; margin: 0; color: #e9f3ec; }
-.pk-head .badge2 { font-size: 10.5px; border: 1px solid rgba(236, 199, 119, .4); color: #ecc777; border-radius: 999px; padding: 0 7px; }
+.pk-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 2px; }
+.pk-head h2 { font-size: 13px; margin: 0; color: #e9f3ec; }
+.pk-head .badge2 { font-size: 9.5px; border: 1px solid rgba(236, 199, 119, .4); color: #ecc777; border-radius: 999px; padding: 0 6px; }
 .pk-head .grow { flex: 1; }
-.pk-head button { padding: 5px 11px; font-size: 12px; }
+.pk-head button { padding: 4px 9px; font-size: 11px; }
 
 /* 手机上压缩一点，保证一屏能看完 */
 @media (max-width: 720px) {
   .pk-stage { height: clamp(280px, 42vh, 360px); }
-  .pk-seat { width: 92px; }
-  .pk-stage .pk-board .pcard { width: 38px; height: 53px; --rk: 16px; --pip: 22px; }
+  .pk-seat { width: 84px; }
+  .pk-stage .pk-board .pcard { width: 34px; height: 47px; --rk: 14px; --pip: 19px; }
   .pk-board { gap: 4px; }
   .pk-pot .val { font-size: 15px; }
   .pk-acts button { min-width: 66px; padding: 8px 10px; font-size: 12.5px; }
@@ -268,12 +267,12 @@
   border-top: 1px solid rgba(236, 199, 119, .14); padding-top: 6px;
 }
 .pk-sideh {
-  display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: 1px;
-  color: #8fa89a; margin-bottom: 3px; flex: 0 0 auto;
+  display: flex; justify-content: space-between; font-size: 9.5px; letter-spacing: 1px;
+  color: #8fa89a; margin-bottom: 2px; flex: 0 0 auto;
 }
 .pk-log {
   flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch; font-size: 11.5px; line-height: 1.6; color: #cfe6d8;
+  -webkit-overflow-scrolling: touch; font-size: 10.5px; line-height: 1.45; color: #cfe6d8;
 }
 .lg-row { display: flex; gap: 5px; padding: 1px 0; border-bottom: 1px dashed rgba(255, 255, 255, .05); }
 .lg-h { flex: 0 0 18px; text-align: right; color: #5f7a6c; font-variant-numeric: tabular-nums; }
@@ -283,15 +282,15 @@
 .lg-row.lg-result .lg-m { color: #ecc777; }
 .lg-row.lg-safe .lg-m { color: #ffd98a; font-weight: 600; }
 .pk-side .pk-res {
-  flex: 0 0 auto; margin-top: 6px; padding-top: 6px; font-size: 11px; line-height: 1.6;
+  flex: 0 0 auto; margin-top: 4px; padding-top: 4px; font-size: 10px; line-height: 1.5;
   max-height: 45%; overflow-y: auto; border-top: 1px solid rgba(236, 199, 119, .16);
 }
 
 @media (orientation: landscape) {
-  .pk-layout { flex-direction: row; gap: 10px; }
+  .pk-layout { flex-direction: row; gap: 8px; }
   .pk-side {
-    flex: 0 0 clamp(170px, 26vw, 320px); height: auto; border-top: 0;
-    border-left: 1px solid rgba(236, 199, 119, .14); padding: 0 0 0 10px;
+    flex: 0 0 clamp(148px, 21vw, 240px); height: auto; border-top: 0;
+    border-left: 1px solid rgba(236, 199, 119, .14); padding: 0 0 0 8px;
   }
   .pk-main .pk-stage { flex: 1 1 auto; height: auto; width: 100%; margin: 2px 0; margin-left: 0; }
   .pk-head h2 { font-size: 14px; }
@@ -308,9 +307,10 @@
 
 /* ================= 横屏紧凑：把垂直空间让给牌桌 ================= */
 @media (orientation: landscape) {
-  .pk-head { margin-bottom: 0; }
-  .pk-head h2 { font-size: 13px; }
-  .pk-head button { padding: 4px 10px; font-size: 11.5px; }
+  .pk-head { margin-bottom: 0; gap: 6px; }
+  .pk-head h2 { font-size: 12px; }
+  .pk-head .badge2 { font-size: 9.5px; padding: 0 5px; }
+  .pk-head button { padding: 3px 8px; font-size: 10.5px; }
   .pk-mycards { margin: 0; gap: 6px; }
   .pk-mycards .pcard { width: 30px; height: 41px; --rk: 13px; --pip: 18px; }
   .pk-mycards .hand { font-size: 11.5px; }
@@ -323,16 +323,26 @@
   .pk-raise .q { font-size: 10.5px; padding: 2px 6px; }
   .pk-wait { margin-top: 2px; min-height: 0; font-size: 11.5px; }
 }
-/* 横屏座位卡缩一档，避免与桌沿/筹码叠字 */
+/* 横屏座位卡再缩一档：只留名字/筹码/动作，别压到牌桌和公共牌 */
 @media (orientation: landscape) {
-  .pk-seat { width: 92px; gap: 1px; }
-  .pk-seat .pcard { width: 22px; height: 30px; --rk: 9px; --pip: 12px; }
-  .pk-id .nm { font-size: 10.5px; max-width: 64px; }
-  .pk-id .ch { font-size: 10px; }
-  .pk-tag { font-size: 10px; height: 13px; line-height: 13px; padding: 0 4px; }
-  .pk-avatar { width: 26px; height: 26px; font-size: 11px; }
-  .pk-seat.me .pk-avatar { width: 32px; height: 32px; font-size: 13px; }
-  .pk-dealer { width: 19px; height: 19px; margin-top: -9.5px; left: -19px; font-size: 9.5px; }
+  .pk-seat { width: 78px; gap: 0; }
+  .pk-seat .row { gap: 4px; }
+  .pk-seat .pcard { width: 17px; height: 23px; --rk: 7.5px; --pip: 10px; }
+  .pk-id .nm { font-size: 9.5px; max-width: 48px; }
+  .pk-id .ch { font-size: 9px; }
+  .pk-tag { font-size: 9px; height: 12px; line-height: 12px; padding: 0 3px; border-radius: 4px; }
+  .pk-avatar { width: 21px; height: 21px; font-size: 9.5px; }
+  .pk-seat.me .pk-avatar { width: 25px; height: 25px; font-size: 11px; }
+  .pk-dealer { width: 16px; height: 16px; margin-top: -8px; left: -16px; font-size: 8px; border-width: 1px; }
+  /* 公共牌/底池也收一点，中间不再挤 */
+  .pk-stage .pk-board .pcard { width: 40px; height: 56px; --rk: 17px; --pip: 23px; }
+  .pk-board { gap: 5px; }
+  .pk-pot { padding: 3px 11px; gap: 6px; }
+  .pk-pot .lbl { font-size: 9px; }
+  .pk-pot .val { font-size: 14.5px; }
+  .pk-sidepot { font-size: 9px; padding: 0 6px; }
+  .pk-stageline { font-size: 9.5px; letter-spacing: 1.5px; }
+  .pk-banner { font-size: 11.5px; padding: 4px 12px; }
 }
 /* 自己的手牌画在牌桌上（和单机版一致），操作区固定在底部一条 */
 .pk-mycards {
@@ -348,32 +358,44 @@
   margin-top: 5px; padding-top: 5px;
   border-top: 1px solid rgba(236, 199, 119, .16);
 }
-.pk-bar-l { flex: 0 0 auto; min-width: 92px; line-height: 1.28; }
-.pk-bar-l .nb { font-size: 12.5px; font-weight: 700; color: #e9f3ec; }
-.pk-bar-l .nl { font-size: 10.5px; color: #a9c2b3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-bar-l { flex: 0 0 auto; min-width: 72px; line-height: 1.22; }
+.pk-bar-l .nb { font-size: 11px; font-weight: 700; color: #e9f3ec; }
+.pk-bar-l .nl { font-size: 9.5px; color: #a9c2b3; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pk-bar-c {
-  flex: 1 1 auto; text-align: center; font-size: 12px; color: #cfe6d6;
+  flex: 1 1 auto; text-align: center; font-size: 11px; color: #cfe6d6;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pk-bar-r { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
 .pk-bar-r .pk-acts { margin: 0; flex-wrap: nowrap; }
 .pk-bar-r .pk-raise { margin: 0; }
+/* 输光后从仓库补筹码的入口 */
+.pk-bar-r .pk-bust { font-size: 10px; color: #cfe6d6; white-space: nowrap; }
 
 @media (orientation: landscape) {
-  .pk-stage .pk-mycards { bottom: 2px; }
-  .pk-stage .pk-mycards .pcard { width: 34px; height: 47px; --rk: 15px; --pip: 20px; }
-  .pk-bar { gap: 8px; }
+  .pk-stage .pk-mycards { bottom: 16px; }
+  .pk-stage .pk-mycards .pcard { width: 27px; height: 37px; --rk: 11.5px; --pip: 16px; }
+  /* 对手没翻牌时只留动作标签，不占牌桌空间；摊牌后真实牌面照常显示 */
+  .pk-seat .pcard.back { display: none; }
+  .pk-bar { gap: 7px; margin-top: 3px; padding-top: 3px; }
   .pk-bar-r .pk-acts button { padding: 5px 8px; font-size: 12px; }
   .pk-bar-r .pk-raise input[type=range] { width: min(110px, 20vw); }
   .pk-bar-r .pk-raise .q { padding: 2px 6px; font-size: 10.5px; }
-  .pk-bar-c { font-size: 11.5px; }
-  .pk-bar-l { min-width: 84px; }
+  .pk-bar-c { font-size: 10.5px; }
+  .pk-bar-l { min-width: 66px; }
   /* 两人对局时底池与顶部座位错开 */
   .pk-stage.n2 .pk-pot { top: 27%; }
   .pk-stage.n2 .pk-sidepots { top: 34%; }
 }
 @media (orientation: portrait) {
   .pk-main .pk-stage { flex: 1 1 auto; height: auto; min-height: 190px; }
+  /* 街名已在顶部徽章显示，桌面里不再重复，避免压住自己座位 */
+  .pk-stageline { display: none; }
+  .pk-seat .pcard.back { display: none; }
+  .pk-seat.me { top: 64% !important; }
+  .pk-mycards .pcard { width: 38px; height: 53px; --rk: 16px; --pip: 22px; }
+  .pk-bar-r .pk-raise input[type=range] { width: min(78px, 20vw); }
+  .pk-bar-r .pk-raise .val { min-width: 36px; font-size: 12px; }
+  .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10px; }
   /* 竖屏顺序：牌桌 → 操作栏 → 日志（和单机版手机端一致） */
   .pk-layout { display: contents; }
   .pk-main { order: 1; flex: 1 1 auto; min-height: 0; }
@@ -386,8 +408,8 @@
   .pk-bar-r .pk-acts { flex-wrap: wrap; justify-content: center; width: 100%; }
   .pk-bar-r .pk-acts button { padding: 5px 8px; font-size: 11.5px; min-width: 0; }
   .pk-bar-r .pk-raise { flex-wrap: wrap; justify-content: center; width: 100%; }
-  .pk-bar-r .pk-raise input[type=range] { width: min(112px, 30vw); }
-  .pk-bar-r .pk-raise .q { padding: 3px 7px; font-size: 10.5px; }
+  .pk-bar-r .pk-raise input[type=range] { width: min(78px, 20vw); }
+  .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10px; }
 }
 
 /* 底栏右侧改成上下两行：主按钮一行、滑块+池按钮一行（对齐单机版） */
@@ -426,4 +448,13 @@
   .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10.5px; }
   .pk-mt { font-size: 13px; }
   .pk-mbox { padding: 12px 16px; }
+}
+
+/* 牌桌全屏：页面顶栏、版本号、大厅留白都让给牌桌 */
+body.pk-full .top, body.pk-full .ver { display: none; }
+body.pk-full main {
+  max-width: none; height: 100vh; margin: 0; padding: 6px 8px 8px; overflow: hidden;
+}
+body.pk-full main > .card {
+  height: 100%; padding: 10px 12px; border-radius: 12px; box-sizing: border-box;
 }
