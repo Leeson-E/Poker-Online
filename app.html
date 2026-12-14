@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link rel="stylesheet" href="table.css?v=2">
+<link rel="stylesheet" href="table.css?v=3">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -70,6 +70,17 @@
     max-width:88vw; font-size:13px}
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
   .ver{position:fixed; right:12px; bottom:10px; font-size:11px; color:#4b6459}
+
+  /* ---- 牌桌全屏：铺满屏、不上下滑动 ---- */
+  body.pk-full{height:100vh; height:100dvh; overflow:hidden; display:flex; flex-direction:column}
+  body.pk-full .top{padding:6px 12px; flex-wrap:nowrap; gap:10px; position:static; flex:0 0 auto}
+  body.pk-full .top .logo{font-size:14px}
+  body.pk-full .top .logo i{width:22px;height:22px;font-size:12px}
+  body.pk-full main{flex:1 1 auto; min-height:0; max-width:none; margin:0; padding:6px 8px; overflow:hidden}
+  body.pk-full #view{height:100%; min-height:0}
+  body.pk-full .card{height:100%; padding:8px 10px; border-radius:12px; overflow:hidden}
+  body.pk-full .ver{display:none}
+  body.pk-full .toast{bottom:14px}
 </style>
 </head>
 <body>
@@ -84,7 +95,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.3 · 大厅 + 牌局</div>
+<div class="ver">v0.5 · 横屏牌桌</div>
 
 <script src="vendor/engine.js"></script>
 <script src="vendor/ai.js"></script>
@@ -478,6 +489,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=6"></script>
+<script src="table.js?v=7"></script>
 </body>
 </html>
