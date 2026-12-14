@@ -382,5 +382,48 @@
   .pk-bar { flex-wrap: wrap; gap: 6px; }
   .pk-bar-l { flex: 1 1 100%; display: flex; gap: 10px; align-items: baseline; min-width: 0; }
   .pk-bar-c { flex: 1 1 100%; text-align: left; font-size: 11.5px; white-space: normal; }
-  .pk-bar-r { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
+  .pk-bar-r { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 5px; }
+  .pk-bar-r .pk-acts { flex-wrap: wrap; justify-content: center; width: 100%; }
+  .pk-bar-r .pk-acts button { padding: 5px 8px; font-size: 11.5px; min-width: 0; }
+  .pk-bar-r .pk-raise { flex-wrap: wrap; justify-content: center; width: 100%; }
+  .pk-bar-r .pk-raise input[type=range] { width: min(112px, 30vw); }
+  .pk-bar-r .pk-raise .q { padding: 3px 7px; font-size: 10.5px; }
+}
+
+/* 底栏右侧改成上下两行：主按钮一行、滑块+池按钮一行（对齐单机版） */
+@media (orientation: landscape) {
+  .pk-bar-r { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .pk-bar-r .pk-acts { flex-wrap: nowrap; }
+  .pk-bar-r .pk-raise { flex-wrap: nowrap; }
+}
+.pk-card { position: relative; }
+
+/* 全下发牌次数弹窗 */
+.pk-modal {
+  position: absolute; inset: 0; z-index: 60; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 12, 8, .6);
+}
+.pk-mbox {
+  min-width: 220px; max-width: 86%; padding: 14px 18px;
+  background: linear-gradient(180deg, #14352a, #0d231b);
+  border: 1px solid rgba(236, 199, 119, .55); border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .5); text-align: center;
+}
+.pk-mt { font-size: 14px; font-weight: 700; color: #f3e3bd; line-height: 1.4; }
+.pk-ms { font-size: 11.5px; color: #a9c2b3; margin-top: 4px; line-height: 1.45; }
+.pk-ms span { color: #ecc777; font-variant-numeric: tabular-nums; }
+.pk-mb { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.pk-mb button { min-width: 78px; padding: 8px 12px; font-size: 13px; }
+.pk-mb button.primary {
+  background: linear-gradient(180deg, #f0cf86, #c99b3c); color: #2a1c05;
+  font-weight: 700; border-color: #f6e2b0;
+}
+
+@media (orientation: landscape) {
+  .pk-bar-r .pk-raise input[type=range] { width: min(96px, 17vw); }
+  .pk-bar-r .pk-acts button { padding: 4px 7px; font-size: 11.5px; }
+  .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10.5px; }
+  .pk-mt { font-size: 13px; }
+  .pk-mbox { padding: 12px 16px; }
 }
