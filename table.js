@@ -389,10 +389,10 @@
       if (s.isAi) tags += '<span class="badge ai">AI</span>';
       var stTxt = s.folded ? '已弃牌' : (s.allIn ? '全下' : (s.lastAction || ''));
       var cardsHtml = '';
-      if (s.cards && s.cards.length) {
+      if (s.cards && s.cards.length && i !== me) {
         cardsHtml = '<div style="display:flex;gap:4px;margin-top:6px">' +
           s.cards.map(function (c) { return cardHtml(c, 'sm'); }).join('') + '</div>';
-      } else if (!s.folded && snap.street !== 'preflop' && i !== me) {
+      } else if (!s.folded && snap.street !== 'preflop' && i !== me && !(s.cards && s.cards.length)) {
         cardsHtml = '<div style="display:flex;gap:4px;margin-top:6px">' + backHtml('sm') + backHtml('sm') + '</div>';
       }
       return '<div class="' + cls + '">' + dc +
@@ -414,6 +414,9 @@
 
     // 我的牌
     var myCards = (mySeat && mySeat.cards) ? mySeat.cards.map(function (c) { return cardHtml(c); }).join('') : '';
+    if (myCards && mySeat && mySeat.handText) {
+      myCards += '<div style="align-self:center;color:#ecc777;font-size:12px;margin-left:6px">' + esc(mySeat.handText) + '</div>';
+    }
 
     // 底池
     var potHtml = '<div class="potline">底池 <b>' + money(snap.pot) + '</b>' +
