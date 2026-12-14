@@ -584,6 +584,7 @@
           acted: false, raiseLocked: false, lastAction: null, lastAmount: 0
         };
       });
+      this.seqAllin = [];
       this._actionCount = 0;
       // 行动历史（成就判定要用：谁在哪条街做了什么）
       this.actions = [];
@@ -799,6 +800,7 @@
         throw new Error('未知动作 ' + action.type);
       }
 
+      if (s.allIn && this.seqAllin.indexOf(idx) < 0) this.seqAllin.push(idx);
       this.actions.push(rec);
       this.actionsThisStreet++;
       this.nextToAct = this.nextActiveAfter(idx);
@@ -844,6 +846,13 @@
       if (this.contenders().length <= 1) { this.finishByFold(); return; }
       if (this.board.length >= 5) { this.doShowdown(); return; }
       if (this.awaitRunChoice) { this.nextToAct = -1; return; }
+      // 联机版：外部接管发牌次数协商
+      if (typeof this.table.onRunout === 'function') {
+        this.awaitRunChoice = true;
+        this.nextToAct = -1;
+        this.table.log('全体全下，等待确认发牌次数', 'muted');
+        return;
+      }
       const humanIn = !!(this.ss[0] && !this.ss[0].folded && this.ss[0].cards.length === 2);
       if (humanIn) {
         this.awaitRunChoice = true;
@@ -1196,10 +1205,14 @@
       t.log('结算：' + (winnerText || '无人收池') + (backText ? '；' + backText : ''), 'result');
       // 主池 / 边池归属：每个池子单独一行写清楚谁收
       potDetails.forEach(function (p) {
-        const who = p.runs.map(function (rn) {
-          return rn.seats.map(function (i) { return t.seats[i].name; }).join('、');
-        }).filter(Boolean).join('、');
-        t.log('【' + p.label + '】' + p.amount.toLocaleString('en-US') + ' → ' + (who || '无人'), 'result');
+        const names = [];
+        p.runs.forEach(function (rn) {
+          (rn.seats || []).forEach(function (i) {
+            const nm = t.seats[i].name;
+            if (names.indexOf(nm) < 0) names.push(nm);
+          });
+        });
+        t.log('【' + p.label + '】' + p.amount.toLocaleString('en-US') + ' → ' + (names.join('、') || '无人'), 'result');
       });
       this.nextToAct = -1;
     }
