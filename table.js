@@ -38,12 +38,12 @@
     '.tbl-top h1{font-size:18px;margin:0}',
     '.badge2{font-size:11px;border:1px solid rgba(236,199,119,.4);color:#ecc777;border-radius:999px;padding:1px 8px}',
     '.board{display:flex;gap:8px;justify-content:center;margin:14px 0 6px;min-height:74px;align-items:center}',
-    '.card{width:50px;height:70px;border-radius:7px;background:linear-gradient(160deg,#fdfcf7,#e8e3d4);',
+    '.pk{width:50px;height:70px;border-radius:7px;background:linear-gradient(160deg,#fdfcf7,#e8e3d4);',
     '  color:#1b1b1b;display:flex;flex-direction:column;align-items:center;justify-content:center;',
-    '  font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.45);font-size:17px;line-height:1.15}',
-    '.card.red{color:#c02b2b}',
-    '.card.back{background:linear-gradient(160deg,#1f5a41,#0d3225);border:1px solid rgba(236,199,119,.35);color:#ecc777}',
-    '.card.sm{width:38px;height:54px;font-size:14px}',
+    '  font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.45);font-size:17px;line-height:1.15;flex:0 0 auto}',
+    '.pk.red{color:#c02b2b}',
+    '.pk.back{background:linear-gradient(160deg,#1f5a41,#0d3225);border:1px solid rgba(236,199,119,.35);color:#ecc777}',
+    '.pk.sm{width:38px;height:54px;font-size:14px}',
     '.potline{text-align:center;color:#cfe6d8;font-size:13px;margin-bottom:4px}',
     '.potline b{color:#ecc777;font-size:17px}',
     '.seats2{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}',
@@ -362,9 +362,9 @@
     if (!txt) return '';
     var red = /[♥♦]/.test(txt);
     var suit = txt.slice(-1), rank = txt.slice(0, -1);
-    return '<div class="card ' + (cls || '') + (red ? ' red' : '') + '"><div>' + rank + '</div><div style="font-size:15px">' + suit + '</div></div>';
+    return '<div class="pk ' + (cls || '') + (red ? ' red' : '') + '"><div>' + rank + '</div><div style="font-size:15px">' + suit + '</div></div>';
   }
-  function backHtml(cls) { return '<div class="card back ' + (cls || '') + '">♠</div>'; }
+  function backHtml(cls) { return '<div class="pk back ' + (cls || '') + '">♠</div>'; }
 
   function render() {
     if (!T.active) return;
