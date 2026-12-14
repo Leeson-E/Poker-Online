@@ -99,6 +99,7 @@
 .pk-safe.show { display: flex; }
 .pk-safe .ico { font-size: 15px; }
 .pk-safe .tx { white-space: normal; line-height: 1.4; text-align: center; }
+@media (orientation: landscape) { .pk-safe { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); margin: 0; z-index: 12; padding: 3px 12px; font-size: 11px; } }
 @keyframes pk-safe-in { from { opacity: 0; transform: translateY(-6px) scale(.9); } to { opacity: 1; transform: none; } }
 
 /* 座位 */
@@ -256,4 +257,51 @@
   .pk-board { gap: 4px; }
   .pk-pot .val { font-size: 15px; }
   .pk-acts button { min-width: 66px; padding: 8px 10px; font-size: 12.5px; }
+}
+
+/* ================= 全屏布局（横屏自适应，不滚动） ================= */
+.pk-card { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.pk-layout { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
+.pk-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.pk-side {
+  display: flex; flex-direction: column; flex: 0 0 auto; height: 104px; min-height: 0;
+  border-top: 1px solid rgba(236, 199, 119, .14); padding-top: 6px;
+}
+.pk-sideh {
+  display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: 1px;
+  color: #8fa89a; margin-bottom: 3px; flex: 0 0 auto;
+}
+.pk-log {
+  flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; font-size: 11.5px; line-height: 1.6; color: #cfe6d8;
+}
+.lg-row { display: flex; gap: 5px; padding: 1px 0; border-bottom: 1px dashed rgba(255, 255, 255, .05); }
+.lg-h { flex: 0 0 18px; text-align: right; color: #5f7a6c; font-variant-numeric: tabular-nums; }
+.lg-m { flex: 1 1 auto; word-break: break-word; }
+.lg-row.lg-hand .lg-m { color: #ecc777; font-weight: 700; }
+.lg-row.lg-street .lg-m { color: #9fd6b6; }
+.lg-row.lg-result .lg-m { color: #ecc777; }
+.lg-row.lg-safe .lg-m { color: #ffd98a; font-weight: 600; }
+.pk-side .pk-res {
+  flex: 0 0 auto; margin-top: 6px; padding-top: 6px; font-size: 11px; line-height: 1.6;
+  max-height: 45%; overflow-y: auto; border-top: 1px solid rgba(236, 199, 119, .16);
+}
+
+@media (orientation: landscape) {
+  .pk-layout { flex-direction: row; gap: 10px; }
+  .pk-side {
+    flex: 0 0 clamp(170px, 26vw, 320px); height: auto; border-top: 0;
+    border-left: 1px solid rgba(236, 199, 119, .14); padding: 0 0 0 10px;
+  }
+  .pk-main .pk-stage { flex: 1 1 auto; height: auto; width: 100%; margin: 2px 0; margin-left: 0; }
+  .pk-head h2 { font-size: 14px; }
+  .pk-acts { margin-top: 4px; }
+  .pk-acts button { min-width: 0; padding: 7px 12px; }
+  .pk-raise { margin-top: 4px; }
+  .pk-mycards { margin: 0 0 2px; }
+  .pk-mycards .pcard { width: 34px; height: 47px; --rk: 15px; --pip: 20px; }
+  .pk-mycards .hand { font-size: 12px; }
+  .pk-mycards .eq { font-size: 11px; }
+  .pk-wait { margin-top: 4px; }
+  .pk-res { margin-top: 4px; }
 }
