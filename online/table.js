@@ -54,10 +54,10 @@
   /* ---------------- 座位坐标（自己永远在正下方） ---------------- */
   var RINGS = {
     2: [[50, 87], [50, 10]],
-    3: [[50, 87], [15, 25], [85, 25]],
-    4: [[50, 87], [9, 60], [50, 13], [91, 60]],
-    5: [[50, 87], [10, 68], [28, 13], [72, 13], [90, 68]],
-    6: [[50, 87], [10, 74], [17, 28], [50, 13], [83, 28], [90, 74]]
+    3: [[50, 87], [15, 22], [85, 22]],
+    4: [[50, 87], [9, 60], [50, 10], [91, 60]],
+    5: [[50, 87], [10, 68], [28, 10], [72, 10], [90, 68]],
+    6: [[50, 87], [10, 74], [17, 24], [50, 10], [83, 24], [90, 74]]
   };
   function seatPos(i, n, me) {
     var ring = RINGS[n] || RINGS[6];
@@ -707,6 +707,9 @@
         if (i === me) {
           // 自己在桌面下方：筹码戳摆到座位卡右侧，别压名字和手牌
           bx = pos.x + 11; by = pos.y + 3;
+        } else if (pos.y <= 26) {
+          // 顶部座位：筹码戳摆到座位卡右侧，别压底池
+          bx = pos.x + 9.5; by = pos.y + 4;
         } else {
           // 其他人：朝桌心方向拉远一点，避开座位卡
           bx = pos.x + (50 - pos.x) * 0.55;
@@ -793,8 +796,8 @@
       can.push('<button class="primary" id="pkRaise"' + (legal.canRaise ? '' : ' disabled') + '>' +
         (legal.canRaise ? ('加注到 ' + money(legal.minRaiseTo)) : '加注') + '</button>');
       btnHtml = can.join('');
-      noteHtml = '轮到你了·底池 ' + money(snap.pot || 0) +
-        (needCall > 0 ? '·需跟 ' + money(needCall) : '·可以过牌');
+      // 底池 / 需跟注已在桌面和按钮上显示，这里只留一句最简提示，别把底栏撑宽
+      noteHtml = '轮到你了';
       var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
       raiseHtml = ((legal.canRaise && hi > lo) ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
         '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
@@ -814,8 +817,8 @@
       var ht = myHandText(snap);
       barLeft = '<div class="nb">' + esc(myS.name || '') + '</div>' +
         '<div class="nl">筹码 ' + money(myS.chips) + '</div>' +
-        (ht && !myS.folded ? '<div class="nl">手牌 ' + esc(ht) + '</div>' : '') +
-        (eqTxt && !myS.folded ? '<div class="nl">' + eqTxt + '</div>' : '');
+        (ht && !myS.folded ? '<div class="nl hand">手牌 ' + esc(ht) + '</div>' : '') +
+        (eqTxt && !myS.folded ? '<div class="nl eq">' + eqTxt + '</div>' : '');
     }
 
     // ---- 输光提示 / 补筹码（跨手保持，直到真的补上钱） ----
@@ -828,7 +831,7 @@
       var bankNow = (window.Lobby && window.Lobby.getProfile) ? (window.Lobby.getProfile().bankroll || 0) : 0;
       bustBar = '<button class="primary" id="pkTopUp">补 ' + money(2000) + '</button>' +
         '<span class="pk-bust">已输光 · 仓库 ' + money(bankNow) + '</span>';
-      noteHtml = '你在这桌的筹码输光了，点右边从线上仓库补 2,000 继续';
+      noteHtml = '这桌筹码输光了，点右边补 ' + money(2000) + ' 继续';
     }
 
     // ---- 结算明细 ----
