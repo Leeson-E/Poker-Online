@@ -305,3 +305,36 @@
   .pk-wait { margin-top: 4px; }
   .pk-res { margin-top: 4px; }
 }
+
+/* ================= 横屏紧凑：把垂直空间让给牌桌 ================= */
+@media (orientation: landscape) {
+  .pk-head { margin-bottom: 0; }
+  .pk-head h2 { font-size: 13px; }
+  .pk-head button { padding: 4px 10px; font-size: 11.5px; }
+  .pk-mycards { margin: 0; gap: 6px; }
+  .pk-mycards .pcard { width: 30px; height: 41px; --rk: 13px; --pip: 18px; }
+  .pk-mycards .hand { font-size: 11.5px; }
+  .pk-mycards .eq { font-size: 11px; }
+  .pk-acts { gap: 6px; margin-top: 3px; }
+  .pk-acts button { padding: 6px 10px; font-size: 12.5px; min-width: 0; }
+  .pk-raise { gap: 6px; margin-top: 3px; flex-wrap: nowrap; }
+  .pk-raise input[type=range] { width: min(150px, 30vw); }
+  .pk-raise .val { min-width: 44px; font-size: 12px; }
+  .pk-raise .q { font-size: 10.5px; padding: 2px 6px; }
+  .pk-wait { margin-top: 2px; min-height: 0; font-size: 11.5px; }
+}
+/* 横屏座位卡缩一档，避免与桌沿/筹码叠字 */
+@media (orientation: landscape) {
+  .pk-seat { width: 92px; gap: 1px; }
+  .pk-seat .pcard { width: 22px; height: 30px; --rk: 9px; --pip: 12px; }
+  .pk-id .nm { font-size: 10.5px; max-width: 64px; }
+  .pk-id .ch { font-size: 10px; }
+  .pk-tag { font-size: 10px; height: 13px; line-height: 13px; padding: 0 4px; }
+  .pk-avatar { width: 26px; height: 26px; font-size: 11px; }
+  .pk-seat.me .pk-avatar { width: 32px; height: 32px; font-size: 13px; }
+  .pk-dealer { width: 19px; height: 19px; margin-top: -9.5px; left: -19px; font-size: 9.5px; }
+}
+/* 横屏：把自己的座位往上提一点，避免压在桌沿和手牌区上 */
+@media (orientation: landscape) {
+  .pk-seat.me { transform: translate(-50%, -50%) translateY(-16px); }
+}
