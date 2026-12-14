@@ -334,7 +334,53 @@
   .pk-seat.me .pk-avatar { width: 32px; height: 32px; font-size: 13px; }
   .pk-dealer { width: 19px; height: 19px; margin-top: -9.5px; left: -19px; font-size: 9.5px; }
 }
-/* 横屏：把自己的座位往上提一点，避免压在桌沿和手牌区上 */
+/* 自己的手牌画在牌桌上（和单机版一致），操作区固定在底部一条 */
+.pk-mycards {
+  position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
+  margin: 0; z-index: 9; pointer-events: none;
+}
+.pk-seat.me { top: 66% !important; }
+
+/* 底部操作栏：左=我的信息，中=提示，右=按钮/滑块/快捷池 */
+.pk-layout { flex: 1 1 auto; height: auto; min-height: 0; }
+.pk-bar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+  margin-top: 5px; padding-top: 5px;
+  border-top: 1px solid rgba(236, 199, 119, .16);
+}
+.pk-bar-l { flex: 0 0 auto; min-width: 92px; line-height: 1.28; }
+.pk-bar-l .nb { font-size: 12.5px; font-weight: 700; color: #e9f3ec; }
+.pk-bar-l .nl { font-size: 10.5px; color: #a9c2b3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-bar-c {
+  flex: 1 1 auto; text-align: center; font-size: 12px; color: #cfe6d6;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pk-bar-r { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+.pk-bar-r .pk-acts { margin: 0; flex-wrap: nowrap; }
+.pk-bar-r .pk-raise { margin: 0; }
+
 @media (orientation: landscape) {
-  .pk-seat.me { transform: translate(-50%, -50%) translateY(-16px); }
+  .pk-stage .pk-mycards { bottom: 2px; }
+  .pk-stage .pk-mycards .pcard { width: 34px; height: 47px; --rk: 15px; --pip: 20px; }
+  .pk-bar { gap: 8px; }
+  .pk-bar-r .pk-acts button { padding: 5px 8px; font-size: 12px; }
+  .pk-bar-r .pk-raise input[type=range] { width: min(110px, 20vw); }
+  .pk-bar-r .pk-raise .q { padding: 2px 6px; font-size: 10.5px; }
+  .pk-bar-c { font-size: 11.5px; }
+  .pk-bar-l { min-width: 84px; }
+  /* 两人对局时底池与顶部座位错开 */
+  .pk-stage.n2 .pk-pot { top: 27%; }
+  .pk-stage.n2 .pk-sidepots { top: 34%; }
+}
+@media (orientation: portrait) {
+  .pk-main .pk-stage { flex: 1 1 auto; height: auto; min-height: 190px; }
+  /* 竖屏顺序：牌桌 → 操作栏 → 日志（和单机版手机端一致） */
+  .pk-layout { display: contents; }
+  .pk-main { order: 1; flex: 1 1 auto; min-height: 0; }
+  .pk-bar { order: 2; }
+  .pk-side { order: 3; flex: 0 0 auto; height: 96px; }
+  .pk-bar { flex-wrap: wrap; gap: 6px; }
+  .pk-bar-l { flex: 1 1 100%; display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+  .pk-bar-c { flex: 1 1 100%; text-align: left; font-size: 11.5px; white-space: normal; }
+  .pk-bar-r { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
 }
