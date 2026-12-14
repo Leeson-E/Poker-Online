@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link rel="stylesheet" href="table.css?v=3">
+<link rel="stylesheet" href="table.css?v=4">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -103,6 +103,17 @@
     .ver{display:none}
     .toast{bottom:12px}
   }
+
+  /* ---- 窄屏（手机竖屏）：顶部不换行、缩字号 ---- */
+  .logo, .who span, .who b{white-space:nowrap}
+  @media (max-width:480px){
+    .top{padding:5px 8px; gap:6px}
+    .logo{font-size:12.5px; gap:5px}
+    .logo i{width:20px;height:20px;font-size:11px}
+    .who{gap:6px; font-size:11.5px}
+    .who button{padding:4px 8px !important; font-size:11px !important}
+    .nick{max-width:86px; overflow:hidden; text-overflow:ellipsis}
+  }
 </style>
 </head>
 <body>
@@ -117,7 +128,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.5 · 横屏牌桌</div>
+<div class="ver">v0.7 · 单机版布局 + 发牌协商</div>
 
 <script src="vendor/engine.js"></script>
 <script src="vendor/ai.js"></script>
@@ -511,6 +522,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=7"></script>
+<script src="table.js?v=8"></script>
 </body>
 </html>
