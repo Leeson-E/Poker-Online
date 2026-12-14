@@ -16,7 +16,8 @@
     snap: null, map: [], snapMe: -1,
     runsResolve: null, runsTimer: null,
     nego: null, runTick: null,
-    equity: null, eqKey: ''
+    equity: null, eqKey: '',
+    bust: false, refilling: false
   };
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -92,6 +93,7 @@
     T.pub.on('broadcast', { event: 'action' }, function (m) { onRemoteAction(m.payload); });
     T.pub.on('broadcast', { event: 'runpick' }, function (m) { onRemoteRunPick(m.payload); });
     T.pub.on('broadcast', { event: 'runvote' }, function (m) { onRemoteRunVote(m.payload); });
+    T.pub.on('broadcast', { event: 'refill' }, function (m) { onRemoteRefill(m.payload); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     await T.pub.subscribe();
 
@@ -319,6 +321,42 @@
     var ti = T.map.indexOf(payload.seatNo);
     if (ti < 0) return;
     castVote(ti, payload.agree);
+  }
+
+  /* ---------- 破产补筹码：桌面输光后由自己决定从线上仓库重新买入 ---------- */
+  function myChipsNow() {
+    if (T.snap && T.snap.me >= 0 && T.snap.seats[T.snap.me]) return T.snap.seats[T.snap.me].chips;
+    if (T.role === 'host' && T.table && T.myIdx >= 0 && T.table.seats[T.myIdx]) return T.table.seats[T.myIdx].chips;
+    return 0;
+  }
+
+  async function refillMe() {
+    if (!window.Lobby || !window.Lobby.topUp) { toast('暂时不能补筹码，刷新页面试试'); return; }
+    if (T.refilling) return;
+    T.refilling = true;
+    var added = 0;
+    try { added = await window.Lobby.topUp(myChipsNow()); } catch (e) { added = 0; }
+    T.refilling = false;
+    if (!added || added <= 0) return;
+    T.bust = false;
+    if (T.role === 'host' && T.table && T.myIdx >= 0 && T.table.seats[T.myIdx]) {
+      T.table.seats[T.myIdx].chips += added;
+      T.table.log('你从线上仓库补入 ' + added + ' 筹码', 'muted');
+      pushAll();
+    } else if (T.pub) {
+      T.pub.send({ type: 'broadcast', event: 'refill', payload: { seatNo: T.mySeatNo, amount: added } });
+    }
+  }
+
+  function onRemoteRefill(p) {
+    if (T.role !== 'host' || !p || !T.table) return;
+    var ti = T.map.indexOf(p.seatNo);
+    if (ti < 0 || !T.table.seats[ti]) return;
+    var amt = Math.max(0, Math.min(2000, Number(p.amount) || 0));
+    if (!amt) return;
+    T.table.seats[ti].chips += amt;
+    T.table.log(T.table.seats[ti].name + ' 从线上仓库补入 ' + amt + ' 筹码', 'muted');
+    pushAll();
   }
 
   async function negotiateRuns(h) {
@@ -665,8 +703,15 @@
 
       // 下注筹码
       if (s.bet > 0) {
-        var bx = pos.x + (50 - pos.x) * 0.42;
-        var by = pos.y + (38 - pos.y) * 0.42;
+        var bx, by;
+        if (i === me) {
+          // 自己在桌面下方：筹码戳摆到座位卡右侧，别压名字和手牌
+          bx = pos.x + 11; by = pos.y + 3;
+        } else {
+          // 其他人：朝桌心方向拉远一点，避开座位卡
+          bx = pos.x + (50 - pos.x) * 0.55;
+          by = pos.y + (38 - pos.y) * 0.55;
+        }
         seatsHtml += '<div class="pk-bet" style="left:' + bx + '%;top:' + by + '%"><span class="chip"></span>' + money(s.bet) + '</div>';
       }
     }
@@ -773,6 +818,19 @@
         (eqTxt && !myS.folded ? '<div class="nl">' + eqTxt + '</div>' : '');
     }
 
+    // ---- 输光提示 / 补筹码（跨手保持，直到真的补上钱） ----
+    var bustBar = '';
+    if (myS) {
+      if (myS.chips < 20 && (snap.ended || myS.folded || !(myS.cards && myS.cards.length))) T.bust = true;
+      if (myS.chips >= 20) T.bust = false;
+    }
+    if (myS && T.bust && myS.chips < 20) {
+      var bankNow = (window.Lobby && window.Lobby.getProfile) ? (window.Lobby.getProfile().bankroll || 0) : 0;
+      bustBar = '<button class="primary" id="pkTopUp">补 ' + money(2000) + '</button>' +
+        '<span class="pk-bust">已输光 · 仓库 ' + money(bankNow) + '</span>';
+      noteHtml = '你在这桌的筹码输光了，点右边从线上仓库补 2,000 继续';
+    }
+
     // ---- 结算明细 ----
     var resHtml = '';
     if (snap.result) {
@@ -826,6 +884,7 @@
       '<div class="pk-bar-l">' + barLeft + '</div>' +
       '<div class="pk-bar-c">' + noteHtml + '</div>' +
       '<div class="pk-bar-r">' +
+      bustBar +
       (btnHtml ? '<div class="pk-acts">' + btnHtml + '</div>' : '') +
       (raiseHtml ? '<div class="pk-raise">' + raiseHtml + '</div>' : '') +
       '</div>' +
@@ -860,6 +919,7 @@
       if (ra) ra.onclick = function () { doAction({ type: 'raise', amount: Number(rg.value) }); };
     }
     var al = $('pkAllin'); if (al) al.onclick = function () { doAction({ type: 'allin' }); };
+    var tu = $('pkTopUp'); if (tu) tu.onclick = function () { refillMe(); };
     Array.prototype.forEach.call(document.querySelectorAll('.pk-raise .q'), function (btn) {
       btn.onclick = function () {
         if (!legal) return;
@@ -947,7 +1007,7 @@
     } catch (e) { console.warn('[table] sync chips', e); }
 
     if (T.pub) T.pub.send({ type: 'broadcast', event: 'closed', payload: {} });
-    T.active = false; T.snap = null; T.table = null;
+    T.active = false; T.snap = null; T.table = null; T.bust = false;
     closeChannels();
     document.body.classList.remove('pk-full');
     toast('牌局结束，筹码已写回座位');
@@ -959,7 +1019,7 @@
     Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
     if (T.nego) { if (T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} } T.nego = null; }
     closeChannels();
-    T.active = false; T.snap = null; T.table = null; T.role = 'guest';
+    T.active = false; T.snap = null; T.table = null; T.role = 'guest'; T.bust = false;
     document.body.classList.remove('pk-full');
   }
 
@@ -968,6 +1028,7 @@
     hostStop: hostStop,
     leave: leave,
     watch: watch,
+    refill: refillMe,
     chooseRuns: sendRunPick,
     isActive: function () { return T.active; },
     render: render,
