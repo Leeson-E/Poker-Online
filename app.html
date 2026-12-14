@@ -81,6 +81,28 @@
   body.pk-full .card{height:100%; padding:8px 10px; border-radius:12px; overflow:hidden}
   body.pk-full .ver{display:none}
   body.pk-full .toast{bottom:14px}
+
+  /* ---- 横屏紧凑：大厅/房间一屏装下，不出现上下滚动 ---- */
+  @media (orientation:landscape) and (max-height:600px){
+    .top{padding:6px 12px; gap:8px}
+    .logo{font-size:13px}
+    .logo i{width:22px;height:22px;font-size:12px}
+    .tag{display:none}
+    main{padding:6px 10px 4px; max-width:none}
+    .card{padding:10px 12px; border-radius:12px}
+    h1{font-size:17px; margin:0 0 4px}
+    h2{font-size:13px; margin:0 0 8px}
+    p.sub{font-size:12px; margin:0 0 10px}
+    button{padding:7px 14px; font-size:13px}
+    .seats{gap:6px; margin:2px 0 8px; grid-template-columns:repeat(3,1fr)}
+    .seat{min-height:54px; padding:6px 8px}
+    .seat .nm{font-size:12.5px}
+    .seat .ch{font-size:11.5px}
+    .hint{font-size:11px; line-height:1.5; margin-top:4px}
+    .room-sub{display:none}
+    .ver{display:none}
+    .toast{bottom:12px}
+  }
 </style>
 </head>
 <body>
@@ -348,8 +370,8 @@
       '<div class="grow"></div>' +
       '<button class="ghost" id="btnLeave">离开房间</button>' +
       '</div>' +
-      '<p class="sub">手机微信/浏览器点开邀请链接就能直接进来；没有链接就在首页输 6 位房间码。人不够可以先补 AI。</p>' +
-      '<div class="row" style="margin-bottom:14px">' +
+      '<p class="sub room-sub">手机微信/浏览器点开邀请链接就能直接进来；没有链接就在首页输 6 位房间码。人不够可以先补 AI。</p>' +
+      '<div class="row" style="margin-bottom:8px">' +
       '<button id="btnInvite">复制邀请链接（手机直接进）</button>' +
       '<button class="ghost" id="btnCode2">只复制房间码</button>' +
       '</div>' +
