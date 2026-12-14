@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link rel="stylesheet" href="table.css?v=4">
+<link rel="stylesheet" href="table.css?v=7">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -128,7 +128,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.7 · 单机版布局 + 发牌协商</div>
+<div class="ver">v0.8 · 紧凑牌桌 + 输光补筹码</div>
 
 <script src="vendor/engine.js"></script>
 <script src="vendor/ai.js"></script>
@@ -374,6 +374,20 @@
       }
     }
 
+    // 桌面筹码低于带入额：给补筹码提示（输光后不用离房重进）
+    var topUpAmt = 0;
+    if (mySeat && mySeat.chips < BUYIN) topUpAmt = Math.min(BUYIN - mySeat.chips, Math.max(0, profile.bankroll || 0));
+    var refillBlock = '';
+    if (mySeat && mySeat.chips < BUYIN) {
+      refillBlock = '<div style="margin:8px 0;padding:8px 10px;border-radius:10px;' +
+        'border:1px solid rgba(236,199,119,.45);background:rgba(236,199,119,.07);line-height:1.6">' +
+        '<b style="color:var(--gold)">你这桌只剩 ' + money(mySeat.chips) + '</b><br>' +
+        (topUpAmt > 0
+          ? '可以从线上仓库补 ' + money(topUpAmt) + '，补完就能继续开局。'
+          : '仓库已经空了：每天签到 +2,000，或等暂存筹码到期结算。') +
+        '</div>';
+    }
+
     $v.innerHTML =
       '<div class="card">' +
       '<div class="row" style="align-items:center;margin-bottom:10px">' +
@@ -387,7 +401,9 @@
       '<button class="ghost" id="btnCode2">只复制房间码</button>' +
       '</div>' +
       '<div class="seats">' + html + '</div>' +
+      refillBlock +
       '<div class="row">' +
+      (topUpAmt > 0 ? '<button class="primary" id="btnTopUp">从仓库补 ' + money(topUpAmt) + '</button>' : '') +
       (isHost ? '<button id="btnFill">补一个 AI</button>' : '') +
       (isHost
         ? '<button class="primary" id="btnStart"' + (seats.length >= 2 ? '' : ' disabled') + '>开始牌局</button>'
@@ -408,6 +424,11 @@
       toast(ok ? '房间码 ' + curCode + ' 已复制' : '房间码 ' + curCode);
     };
     if (isHost) $('btnFill').onclick = fillAi;
+    var btu = $('btnTopUp');
+    if (btu) btu.onclick = function () {
+      btu.disabled = true;
+      window.Lobby.topUp(mySeat ? mySeat.chips : undefined);
+    };
     var bs = $('btnStart');
     if (bs && isHost) bs.onclick = function () {
       if (seats.length < 2) { toast('至少两个人（含 AI）才能开局'); return; }
@@ -488,6 +509,30 @@
       return m ? m.seat_no : 0;
     },
     toast: toast,
+    /* 从线上仓库补筹码补到带入额（2,000）。curChips：牌局进行中由牌桌传真实桌面筹码，
+       先把座位表的旧值纠正过来，topup_me 才能算对差额。返回实际补入金额。 */
+    topUp: async function (curChips) {
+      if (!curCode) return 0;
+      try {
+        var seat = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
+        if (!seat) { toast('先入座才能补筹码'); return 0; }
+        if (typeof curChips === 'number' && curChips >= 0 && curChips !== seat.chips) {
+          await sb.from('seats').update({ chips: curChips }).eq('room_code', curCode).eq('seat_no', seat.seat_no);
+          seat.chips = curChips;
+        }
+        var res = await sb.rpc('topup_me', { p_code: curCode });
+        if (res.error) { toast('补筹码失败：' + res.error.message); return 0; }
+        var row = Array.isArray(res.data) ? res.data[0] : res.data;
+        var added = row ? Number(row.added || 0) : 0;
+        await loadProfile(); paintTop();
+        if (added > 0) toast('已从线上仓库补入 ' + money(added) + '，可以继续打');
+        else toast('仓库余额不够，补不了；每天签到能领 2,000');
+        await refreshRoom();
+        if (!(window.Table && Table.isActive())) { if (view === 'room') renderRoom(); }
+        else if (window.Table && Table.render) Table.render();
+        return added;
+      } catch (e) { toast('补筹码失败：' + (e.message || e)); return 0; }
+    },
     refreshAndRenderRoom: function () {
       refreshRoom().then(function () { view = 'room'; renderRoom(); });
     }
@@ -522,6 +567,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=8"></script>
+<script src="table.js?v=12"></script>
 </body>
 </html>
