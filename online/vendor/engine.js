@@ -503,12 +503,13 @@
     }
 
     startHand() {
-      // 破产自动重买入（人类由界面决定，这里只处理 AI）
+      // AI 拥有无限仓库：每局开始前桌面筹码不足带入额（2000）就自动补满；人类由界面走仓库补注
       for (const s of this.seats) {
-        if (!s.isHuman && s.chips <= 0) {
+        if (!s.isHuman && s.chips < this.startStack) {
+          const add = this.startStack - s.chips;
           s.chips = this.startStack;
           this.rebuys++;
-          this.log(s.name + ' 筹码见底，重新买入 ' + this.startStack, 'muted');
+          this.log(s.name + ' 筹码不足，自动补满 ' + add + '（当前 ' + this.startStack + '）', 'muted');
         }
       }
 
