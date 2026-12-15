@@ -57,7 +57,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=17';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=18';
     document.head.appendChild(l);
   }
 
@@ -79,7 +79,8 @@
   }
 
   // 全下摊牌过程中，落后玩家头像上方的「反超牌」气泡：一张点数/花色牌代表一种出路
-  function outsBubble(chips) {
+  // playIn=true 时播一次入场动画；同一手后续刷新重建传 false，避免反复闪烁
+  function outsBubble(chips, playIn) {
     if (!chips || !chips.length) return '';
     var parts = chips.map(function (x) {
       if (x.suit) {
@@ -88,7 +89,7 @@
       }
       return '<i class="ob-card">' + (P.RANK_SYM[x.rank] || x.rank) + '</i>';
     }).join('');
-    return '<div class="outs-bubble">' + parts + '</div>';
+    return '<div class="outs-bubble' + (playIn ? '' : ' static') + '">' + parts + '</div>';
   }
 
   /* ---------------- 座位坐标（自己永远在正下方） ---------------- */
@@ -799,7 +800,7 @@
         if (!T.running) return;
         T.runStage = k;
         pushAll();
-        await sleep(430);          // 未发的公共牌放慢，便于看清
+        await sleep(1500);         // 未发的公共牌放慢到每张 1.5 秒，便于看清
       }
       T.runStage = board.length;
       pushAll();
@@ -1136,7 +1137,7 @@
       '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
       '<span class="ch">' + money(s.chips) + '</span></div></div>' +
       '<div class="' + tagCls + '">' + tagTxt + '</div>' +
-      outsBubble((T.outsMap || {})[me]) +
+      ((T.outsHtmlMap || {})[me] || '') +
       '</div>';
 
     var hand = '';
@@ -1224,6 +1225,7 @@
       T._dealHand = snap.handNo;
       T.dealtKeys = {};
       T.outsCache = null;
+      T.outsAnimated = {};
     }
 
     // 多条线共享的公共牌前缀长度：这些牌只静态展示，不重播发牌动画
@@ -1248,6 +1250,18 @@
       }
     }
     T.outsMap = outsMap;
+    // 同一手同一座位只在气泡首次出现时播一次入场动画；之后 innerHTML 重建用 static，不再闪
+    var outsHtmlMap = {};
+    Object.keys(outsMap).forEach(function (si) {
+      var ak = snap.handNo + '|' + si;
+      var first = !(T.outsAnimated && T.outsAnimated[ak]);
+      if (first) {
+        if (!T.outsAnimated) T.outsAnimated = {};
+        T.outsAnimated[ak] = 1;
+      }
+      outsHtmlMap[si] = outsBubble(outsMap[si], first);
+    });
+    T.outsHtmlMap = outsHtmlMap;
     // 并列最大的人都算进去：每个人的最佳五张都高亮，但只高亮「真的进了这五张」的牌
     var bestSet = {}, bestSeats = {}, bestText = '', bestHole = {};
     if (snap.ended && viewBoard.length >= 5) {
@@ -1337,7 +1351,7 @@
           '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
           '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
           '<span class="ch">' + money(s.chips) + '</span></div></div>' +
-          outsBubble(outsMap[i]) +
+          (outsHtmlMap[i] || '') +
           cardsHtml +
           '<div class="' + tagCls + '">' + tagTxt + '</div>' +
           '</div>';
