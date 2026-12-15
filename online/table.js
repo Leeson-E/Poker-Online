@@ -30,7 +30,11 @@
     turnStart: 0,         // 这一手开始等的时刻
     turnMs: 22000,        // 和 waitAction 的超时保持一致
     countShown: -1,       // 上一次画出来的秒数，用来判断「减一秒」
-    countTick: null
+    countTick: null,
+    /* v0.18 新增：连续超时踢人 + 自己点离开 */
+    timeouts: {},         // 座位号 → 连续超时次数
+    kickSeats: {},        // 待踢出的座位号（手牌结束那一刻统一执行）
+    confirmLeave: false   // 「离开房间」确认框是否打开
   };
 
   var BUYIN = 2000;       // 一桌带入额，也是每局开始前要补到的目标
@@ -116,6 +120,8 @@
     T.pub.on('broadcast', { event: 'refill' }, function (m) { onRemoteRefill(m.payload); });
     T.pub.on('broadcast', { event: 'leaveT' }, function (m) { onRemoteLeave(m.payload); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
+    T.pub.on('broadcast', { event: 'kicked' }, function (m) { onKicked(m.payload); });
+    T.pub.on('broadcast', { event: 'autoout' }, function (m) { onAutoOut(m.payload); });
     await T.pub.subscribe();
 
     if (T.mySeatNo) {
@@ -169,6 +175,8 @@
     T.table.onRunout = function () { return true; };
     // 天赋：引擎每手发完底牌会回调这里，按每个座位自己的天赋参数决定要不要换牌
     T.skipSeats = {};
+    T.timeouts = {};
+    T.kickSeats = {};
     T.topupHand = -1;
     T.table.log('牌局开始', 'hand');
 
@@ -186,10 +194,20 @@
           await sleep(t.handNo === 0 ? 500 : 1600);
           if (!T.running) break;
           // 有人在外面观战等位、这桌有 AI 或空位：这一局开始前把他换上来
+          await handleKicks();   // 连续两次超时的人：请出房间（房主被请出则只摘座位，牌局继续）
+          if (!T.running) break;
           await adoptSeated();   // 座位表里已经是真人、牌桌里还没他（含刚 take_seat 的观战者）
           if (!T.running) break;
           await trySeatSwap();   // 还有人满桌观战：腾一把椅子（空位优先，其次 AI）出来给他坐
           if (!T.running) break;
+          dropGhosts();          // 人自己离房、座位表已经没了的座位，从牌桌上摘掉
+          if (T.table && T.table.seats.length < 2) {
+            T.table.log('桌上不足两人，牌局结束', 'muted');
+            pushAll();
+            await sleep(900);
+            await hostStop();
+            break;
+          }
           // 每局开始前：谁桌面筹码不到 2,000，先等他补满再发牌（不补就一直等，最多 9 秒）
           await waitTopups(9000);
           if (!T.running) break;
@@ -262,9 +280,19 @@
       var timer = setTimeout(function () {
         delete T.waiters[idx];
         if (T.turnSeat === idx) { T.turnSeat = -1; T.turnStart = 0; }
+        // 连续两次超时 → 这个人算掉线，这一手结束就把他请出房间
+        var no = T.map[idx];
+        if (no) {
+          T.timeouts[no] = (T.timeouts[no] || 0) + 1;
+          if (T.timeouts[no] >= 2) {
+            T.kickSeats[no] = true;
+            // 座位表、请人出房都得由房主做：把自己的超时次数报给他
+            if (T.role !== 'host' && T.pub) T.pub.send({ type: 'broadcast', event: 'autoout', payload: { seatNo: no, n: T.timeouts[no] } });
+          }
+        }
         var L = T.table && T.table.hand ? T.table.hand.legalActions(idx) : null;
         resolve(L && L.canCheck ? { type: 'check' } : { type: 'fold' });
-        toast('超时自动' + (L && L.canCheck ? '过牌' : '弃牌'));
+        toast(T.timeouts[no] >= 2 ? '连续两次超时，本手结束就请你出房间' : ('超时自动' + (L && L.canCheck ? '过牌' : '弃牌')));
       }, T.turnMs);
       T.waiters[idx] = { resolve: resolve, timer: timer };
       pushAll();
@@ -276,6 +304,8 @@
     if (!w) return false;
     clearTimeout(w.timer);
     delete T.waiters[tableIdx];
+    var no = T.map[tableIdx];
+    if (no) T.timeouts[no] = 0;              // 手动操作了，超时计数清零
     if (T.turnSeat === tableIdx) { T.turnSeat = -1; T.turnStart = 0; }
     w.resolve(action);
     return true;
@@ -585,9 +615,92 @@
     if (T.table) {
       var ti = T.map.indexOf(p.seatNo);
       var nm = (ti >= 0 && T.table.seats[ti]) ? T.table.seats[ti].name : ('座位' + p.seatNo);
-      T.table.log(nm + ' 没补筹码，离桌了', 'muted');
+      T.table.log(nm + ' 离开房间，本手自动弃牌', 'muted');
+      if (ti >= 0) foldSeatNow(ti);       // 对局中离桌：立刻弃牌，别让别人的牌局等着
     }
     pushAll();
+  }
+
+  // 把一个座位直接算弃牌（正等着他行动的就交回引擎，让它正常推进）
+  function foldSeatNow(ti) {
+    var h = T.table && T.table.hand;
+    if (!h || !h.ss || !h.ss[ti]) return;
+    if (h.ss[ti].folded) return;
+    if (T.waiters[ti]) { submitAction(ti, { type: 'fold' }); return; }
+    h.ss[ti].folded = true;
+    h.ss[ti].allIn = false;
+    try {
+      if (h.contenders().length <= 1) h.finishByFold();
+      else if (h.isStreetComplete()) h.advanceStreet();
+    } catch (e) { console.warn('[table] foldNow', e); }
+  }
+
+  /* ---------- 连续两次超时：请出房间（房主被请出，牌局继续） ---------- */
+  function dropSeatAt(ti) {
+    if (!T.table || ti < 0 || ti >= T.table.seats.length) return;
+    var no = T.map[ti];
+    T.table.seats.splice(ti, 1);
+    T.table.seats.forEach(function (s, k) { s.index = k; });
+    T.map.splice(ti, 1);
+    if (T.table.buttonIndex > ti) T.table.buttonIndex--;
+    else if (T.table.buttonIndex >= T.table.seats.length) T.table.buttonIndex = 0;
+    if (T.myIdx > ti) T.myIdx--;
+    else if (T.myIdx === ti) T.myIdx = -1;
+    if (no && T.seatCh[no]) { try { sb().removeChannel(T.seatCh[no]); } catch (e) {} delete T.seatCh[no]; }
+  }
+
+  async function kickSeatNow(seatNo) {
+    var lobby = window.Lobby;
+    var row = (lobby && lobby.getSeats ? (lobby.getSeats() || []) : [])
+      .filter(function (s) { return s.seat_no === seatNo; })[0] || null;
+    var nm = row ? row.nickname : ('座位' + seatNo);
+    var isMe = (seatNo === T.mySeatNo);
+    try { await sb().from('seats').delete().eq('room_code', T.code).eq('seat_no', seatNo); } catch (e) {}
+    if (lobby && lobby.dropSeatCache) { try { lobby.dropSeatCache(seatNo); } catch (e) {} }
+    delete T.skipSeats[seatNo];
+    delete T.timeouts[seatNo];
+    var ti = T.map.indexOf(seatNo);
+    if (ti >= 0) dropSeatAt(ti);
+    if (isMe) {
+      T.mySeatNo = 0; T.myIdx = -1;
+      T.table.log('你连续两次超时，已被请出座位（牌局继续）', 'muted');
+      toast('你连续两次超时，已被请出座位，牌局继续');
+    } else {
+      T.table.log(nm + ' 连续两次超时，已被请出房间', 'muted');
+      if (T.pub) T.pub.send({ type: 'broadcast', event: 'kicked', payload: { seatNo: seatNo } });
+    }
+  }
+
+  async function handleKicks() {
+    var keys = Object.keys(T.kickSeats);
+    if (!keys.length) return;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      delete T.kickSeats[k];
+      await kickSeatNow(Number(k));
+    }
+    pushAll();
+    if (!T.table || T.table.seats.length < 2) {
+      T.table.log('桌上不足两人，牌局结束', 'muted');
+      pushAll();
+      await sleep(900);
+      await hostStop();
+    }
+  }
+
+  // 座位表里已经没有的座位（人自己离房了）：手牌结束后从牌桌里摘掉
+  function dropGhosts() {
+    var lobby = window.Lobby;
+    if (!lobby || !lobby.getSeats || !T.table) return 0;
+    var rows = lobby.getSeats() || [];
+    var has = {};
+    rows.forEach(function (s) { has[s.seat_no] = true; });
+    var n = 0;
+    for (var i = T.map.length - 1; i >= 0; i--) {
+      if (has[T.map[i]]) continue;
+      dropSeatAt(i); n++;
+    }
+    return n;
   }
 
   /* ---------- 发多次：逐条线播发牌动画 ---------- */
@@ -851,11 +964,30 @@
     render();
   }
 
-  function onClosed() {
-    T.active = false; T.running = false; T.snap = null; T.table = null;
+  function onClosed() {    T.active = false; T.running = false; T.snap = null; T.table = null;
     document.body.classList.remove('pk-full');
     toast('牌局已结束');
     if (window.Lobby.refreshAndRenderRoom) Lobby.refreshAndRenderRoom();
+  }
+
+  // 有真人那边报「我连续超时两次了」：房主记下来，这一手结束就请他出房间
+  function onAutoOut(p) {
+    if (!p || !p.seatNo || T.role !== 'host') return;
+    var no = +p.seatNo;
+    T.kickSeats[no] = true;
+    if (T.table) {
+      var ti = T.map.indexOf(no);
+      var nm = (ti >= 0 && T.table.seats[ti]) ? T.table.seats[ti].name : ('座位 ' + no);
+      T.table.log(nm + ' 连续两次超时，本手结束就请出房间', 'warn');
+    }
+  }
+
+  // 被房主请出（连续两次超时）：直接退房回大厅
+  function onKicked(p) {
+    if (!p || !p.seatNo || p.seatNo !== T.mySeatNo) return;
+    toast('连续两次超时，你已被请出这个房间');
+    leave();
+    if (window.Lobby && window.Lobby.leaveRoom) window.Lobby.leaveRoom();
   }
 
   function guestAction(type, amount) {
@@ -1223,8 +1355,9 @@
     }
 
     // ---- 每局开始前：桌面筹码不到 2,000 就弹窗，补满继续 / 不补离桌 ----
+    // 「离开房间」确认框优先，别两个弹窗叠在一起
     var topupModal = '';
-    if (snap.ended && myS && myS.chips < BUYIN && T.topupHand !== snap.handNo) {
+    if (!T.confirmLeave && snap.ended && myS && myS.chips < BUYIN && T.topupHand !== snap.handNo) {
       topupModal = topupModalHtml(myS);
       noteHtml = '桌面筹码不到 ' + money(BUYIN) + '：补满继续打，或者离桌';
     }
@@ -1261,7 +1394,8 @@
       '<span class="badge2 clock" id="pkClock">' + nowHM() + '</span>' +
       '<div class="pk-count" id="pkCount"></div>' +
       '<div class="grow"></div>' +
-      (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>' : '') +
+      (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>'
+        : '<button class="ghost" id="pkLeave">离开房间</button>') +
       '</div>' +
       safeHtml +
       '<div class="pk-stage' + (snap.seats.length === 2 ? ' n2' : '') + '">' +
@@ -1294,12 +1428,23 @@
       '</div>' +
       runModalHtml(snap) +
       topupModal +
+      leaveConfirmHtml(snap) +
       '</div>';
 
     // 绑定
     document.body.classList.add('pk-full');
     var lg = $('pkLog'); if (lg) lg.scrollTop = lg.scrollHeight;
     var st = $('pkStop'); if (st) st.onclick = hostStop;
+    var lvb = $('pkLeave');
+    if (lvb) lvb.onclick = function () { T.confirmLeave = true; render(); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-leave]'), function (b) {
+      b.onclick = function () {
+        var yes = b.getAttribute('data-leave') === '1';
+        T.confirmLeave = false;
+        if (!yes) { render(); return; }
+        leaveTable();
+      };
+    });
     var pt = $('pkAchv'); if (pt) pt.onclick = function () { if (window.Achv) window.Achv.open(); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-run]'), function (b) {
       b.onclick = function () { sendRunPick(Number(b.getAttribute('data-run'))); };
@@ -1373,6 +1518,17 @@
         e2.textContent = left + ' 秒';
       }, 500);
     }
+  }
+
+  // 「离开房间」确认框（对局中离开会自动弃牌）
+  function leaveConfirmHtml(snap) {
+    if (!T.confirmLeave) return '';
+    var inHand = !!(snap && !snap.ended && snap.seats && snap.me >= 0 && snap.seats[snap.me] && !snap.seats[snap.me].folded);
+    return '<div class="pk-modal"><div class="pk-mbox">' +
+      '<div class="pk-mt">离开这个房间？</div>' +
+      '<div class="pk-ms">' + (inHand ? '这一手还没打完：<b>离开后本手自动弃牌</b>，已经下去的筹码不退。' : '离开后桌面筹码会写回线上仓库。') + '</div>' +
+      '<div class="pk-mb"><button class="primary" data-leave="1">离开</button><button data-leave="0">继续打</button></div>' +
+      '</div></div>';
   }
 
   // 全下发牌次数弹窗
@@ -1484,6 +1640,7 @@
     closeChannels();
     T.active = false; T.snap = null; T.table = null; T.role = 'guest'; T.bust = false;
     T.runView = -1; T.runStage = -1; T.viewBoard = null; T.bestSeats = null;
+    T.confirmLeave = false; T.timeouts = {}; T.kickSeats = {};
     document.body.classList.remove('pk-full');
   }
 
@@ -1512,7 +1669,11 @@
         street: h ? h.street : null,
         safe: (T.table && T.table.hand && h.safe) ? h.safe : null,
         snapEnded: T.snap ? T.snap.ended : null,
-        waiters: Object.keys(T.waiters)
+        waiters: Object.keys(T.waiters),
+        timeouts: T.timeouts,
+        kickSeats: Object.keys(T.kickSeats),
+        map: T.map.slice(),
+        turnSeat: T.turnSeat
       };
     }
   };
