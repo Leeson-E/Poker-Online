@@ -655,6 +655,10 @@
       .filter(function (s) { return s.seat_no === seatNo; })[0] || null;
     var nm = row ? row.nickname : ('座位' + seatNo);
     var isMe = (seatNo === T.mySeatNo);
+    // 先通知本人：他自己退房时 leave_seat 会把桌面筹码结算回仓库；
+    // 等一会儿再删座位行，不然行没了就结算不成了（筹码会白丢）
+    if (!isMe && T.pub) T.pub.send({ type: 'broadcast', event: 'kicked', payload: { seatNo: seatNo } });
+    if (!isMe) await sleep(1200);
     try { await sb().from('seats').delete().eq('room_code', T.code).eq('seat_no', seatNo); } catch (e) {}
     if (lobby && lobby.dropSeatCache) { try { lobby.dropSeatCache(seatNo); } catch (e) {} }
     delete T.skipSeats[seatNo];
@@ -667,7 +671,6 @@
       toast('你连续两次超时，已被请出座位，牌局继续');
     } else {
       T.table.log(nm + ' 连续两次超时，已被请出房间', 'muted');
-      if (T.pub) T.pub.send({ type: 'broadcast', event: 'kicked', payload: { seatNo: seatNo } });
     }
   }
 
