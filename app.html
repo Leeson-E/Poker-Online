@@ -185,15 +185,15 @@
   .tier-bronze{color:#c9a382}.tier-silver{color:#cfd8dd}.tier-gold{color:#ecc777}
   .tier-diamond{color:#7fd6ff}.tier-master{color:#c79bff}.tier-king{color:#ff9d6e}
 
-  .aw-list{max-height:min(60vh,430px); overflow:auto; gap:5px}
+  .aw-list{max-height:min(64vh,470px); overflow:auto; gap:3px}
   .aw-row{
-    display:flex; gap:9px; align-items:flex-start; padding:6px 9px; border-radius:8px;
-    background:rgba(255,255,255,.028); border-left:3px solid rgba(255,255,255,.1);
+    display:flex; gap:8px; align-items:center; padding:0 9px; height:21px; box-sizing:border-box;
+    flex:0 0 auto; border-radius:6px; background:rgba(255,255,255,.028); border-left:3px solid rgba(255,255,255,.1);
   }
   .aw-row.on{background:rgba(236,199,119,.075); border-left-color:rgba(236,199,119,.85)}
-  .aw-row .aw-nm{font-size:12px; font-weight:600; white-space:nowrap; min-width:72px}
-  .aw-row .aw-ds{flex:1; min-width:0; font-size:10.5px; color:var(--muted); line-height:1.42}
-  .aw-row .aw-st{flex:0 0 auto; font-size:10.5px; white-space:nowrap; color:#6f8b7c; text-align:right; min-width:52px}
+  .aw-row .aw-nm{font-size:11px; font-weight:600; white-space:nowrap; min-width:60px; line-height:1}
+  .aw-row .aw-ds{flex:1; min-width:0; font-size:10px; color:var(--muted); line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .aw-row .aw-st{flex:0 0 auto; font-size:10px; line-height:1; white-space:nowrap; color:#6f8b7c; text-align:right; min-width:44px}
   .aw-row.on .aw-st{color:var(--gold)}
   .aw-legend{display:flex; gap:10px; flex-wrap:wrap; margin-top:9px; font-size:10px; color:#6f8b7c}
   @media (max-height:520px){
@@ -217,7 +217,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.14 · 成就 / 逐次发牌 / 最大组合 / 本地缓存</div>
+<div class="ver">v0.16 · 读秒 / 观战补位 / 成就长条</div>
 
 <!-- 成就达成横幅（只有自己看得到） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -335,6 +335,8 @@
   window.__sb = sb;
   var profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
   var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0;
+  /* v0.16：满桌时先进来观战，等下一局把 AI 换下去补位 */
+  var spectator = false, waitTimer = null, waitSeen = {};
   var offline = false;
 
   /* 网络请求兜底超时：不联网时别让界面一直转圈 */
@@ -533,7 +535,14 @@
     var t = await sb.rpc('take_seat', { p_code: code });
     if (t.error) { toast('入座失败：' + t.error.message); return false; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
-    if (!row.ok) { toast(row.msg); return false; }
+    if (!row.ok) {
+      // 满桌：不把人挡在外面，先进房观战，等下一局有 AI 或空位自动补上
+      spectator = true;
+      toast((row.msg || '这桌满了') + '，先进来观战');
+      enterRoom(code);
+      return true;
+    }
+    spectator = false;
     profile.bankroll = row.my_bankroll; paintTop();
     toast(row.msg);
     enterRoom(code);
@@ -567,8 +576,11 @@
     if (seats && seats.length) {
       var meRow = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
       if (meRow) CK.set('lastroom', { room_code: code, seat_no: meRow.seat_no, chips: meRow.chips });
+      // 座位表里没有我 = 观战（满桌进来的），开始广播「我想坐」
+      spectator = !meRow;
     }
     subscribe(code);
+    if (spectator) startWait(); else stopWait();
     renderRoom();
     if (window.Table) Table.watch();
 
@@ -587,6 +599,14 @@
     if (a.error || !a.data) { curCode = null; view = 'home'; return; }
     roomRow = a.data;
     seats = b.data || [];
+    // 座位表里已经有我了（含观战被补位、或直接坐进来的），把牌桌那一侧的座位号同步过去
+    if (window.Table && Table.refreshMe) {
+      var mineNow = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
+      if (mineNow && (!Table.mySeatNo || Table.mySeatNo() !== mineNow.seat_no)) {
+        spectator = false; stopWait();
+        Table.refreshMe();
+      }
+    }
   }
 
   function subscribe(code) {
@@ -596,9 +616,86 @@
         function () { refreshRoom().then(renderRoom); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'code=eq.' + code },
         function () { refreshRoom().then(renderRoom); })
+      .on('broadcast', { event: 'wantSeat' }, function (m) { onWantSeat(m.payload); })
+      .on('broadcast', { event: 'seatFree' }, function (m) { onSeatFree(m.payload); })
+      .on('broadcast', { event: 'resync' }, function () {
+        // 有人的手牌/座位状态没推到手：房主重推一次
+        if (window.Table && Table.repush) Table.repush();
+      })
       .subscribe();
   }
-  function unsubscribe() { if (chan) { sb.removeChannel(chan); chan = null; } }
+  function unsubscribe() {
+    stopWait();
+    if (chan) { sb.removeChannel(chan); chan = null; }
+  }
+
+  /* ---------- 观战 / 补位 ---------- */
+  // 观战中：每 3 秒喊一次「我想坐这个桌」，房主那边收到就排队
+  function startWait() {
+    stopWait();
+    if (!curCode) return;
+    var ping = function () {
+      if (!spectator || !chan || !curCode || offline) return;
+      try {
+        chan.send({ type: 'broadcast', event: 'wantSeat', payload: { profile_id: profile.id, nickname: profile.nickname } });
+      } catch (e) {}
+    };
+    ping();
+    waitTimer = setInterval(ping, 3000);
+  }
+  function stopWait() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+
+  // 房主收到「有人想坐」：记进排队表，下一局开始前把 AI 换下来
+  function onWantSeat(p) {
+    if (!p || !p.profile_id) return;
+    if (roomRow && roomRow.host_id !== profile.id) return;
+    if (p.profile_id === profile.id) return;
+    waitSeen[p.profile_id] = { profile_id: p.profile_id, nickname: p.nickname || '', at: Date.now() };
+    // 牌局还没开始：不用等下一局，直接让个位子出来，让他现在就坐下
+    if (!(window.Table && Table.isActive())) freeSeatSoon();
+  }
+
+  var freeBusy = false, freeAt = 0;
+  async function freeSeatSoon() {
+    if (freeBusy || Date.now() - freeAt < 6000) return;
+    freeBusy = true;
+    try {
+      var now = Date.now();
+      var waiting = Object.keys(waitSeen).filter(function (k) { return now - waitSeen[k].at < 12000; });
+      if (!waiting.length) return;
+      // 先看有没有空位；没有就挑一个 AI 让位（挑座位号最大的那个）
+      var used = seats.map(function (s) { return s.seat_no; });
+      var freeNo = 0;
+      for (var i = SEATS; i >= 1; i--) if (used.indexOf(i) < 0) { freeNo = i; break; }
+      if (!freeNo) {
+        var ai = seats.filter(function (s) { return s.is_ai; })
+          .sort(function (a, b) { return b.seat_no - a.seat_no; })[0];
+        if (!ai) return;
+        var del = await sb.from('seats').delete().eq('room_code', curCode).eq('seat_no', ai.seat_no);
+        if (del.error) return;
+        freeNo = ai.seat_no;
+        toast('已把一个 AI 请下桌，让给 ' + (waitSeen[waiting[0]].nickname || '新玩家'));
+      }
+      freeAt = Date.now();
+      if (chan) chan.send({ type: 'broadcast', event: 'seatFree', payload: { seat_no: freeNo } });
+      await refreshRoom(); renderRoom();
+    } finally { freeBusy = false; }
+  }
+
+  // 房主腾出位子后喊我：我立刻去坐下（真正的入座走 take_seat，座位表才算数）
+  async function onSeatFree(p) {    if (!spectator || !curCode) return;
+    var no = (p && p.seat_no) ? +p.seat_no : null;
+    var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no });
+    if (t.error) { toast('补位失败：' + t.error.message); return; }
+    var row = Array.isArray(t.data) ? t.data[0] : t.data;
+    if (!row || !row.ok) { toast((row && row.msg) ? row.msg : '补位失败'); return; }
+    spectator = false; stopWait();
+    if (typeof row.my_bankroll === 'number') { profile.bankroll = row.my_bankroll; paintTop(); }
+    toast('补位成功：' + (row.my_seat || no) + ' 号位，下一局就发牌给你');
+    await refreshRoom();
+    if (window.Table && Table.refreshMe) Table.refreshMe();
+    if (!(window.Table && Table.isActive())) renderRoom();
+  }
 
   function renderRoom() {
     if (window.Table && Table.isActive()) return;
@@ -608,8 +705,8 @@
     var mySeat = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
     var isHost = roomRow.host_id === profile.id;
 
-    // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里
-    if (!isHost && !mySeat && seats.length > 0) {
+    // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里。观战中的不算被请出
+    if (!isHost && !mySeat && seats.length > 0 && !spectator) {
       unsubscribe();
       if (window.Table) Table.leave();
       curCode = null; view = 'home'; roomRow = null; seats = [];
@@ -650,6 +747,19 @@
         '</div>';
     }
 
+    // 观战提示：满桌进来的，等下一局把 AI 换下去
+    var watchBlock = '';
+    if (spectator) {
+      var hasAi = seats.some(function (s) { return s.is_ai; });
+      watchBlock = '<div style="margin:8px 0;padding:8px 10px;border-radius:10px;' +
+        'border:1px solid rgba(120,190,255,.42);background:rgba(120,190,255,.07);line-height:1.6">' +
+        '<b style="color:#9ecbff">观战中</b>　这桌满了，你先看牌。<br>' +
+        (hasAi
+          ? '下一局开始前会自动换下一个 AI 把你补上去（要带 2,000 入场）。'
+          : '桌上全是真人，等有人离桌就能补位。') +
+        '</div>';
+    }
+
     $v.innerHTML =
       '<div class="card">' +
       '<div class="row" style="align-items:center;margin-bottom:10px">' +
@@ -663,6 +773,7 @@
       '<button class="ghost" id="btnCode2">只复制房间码</button>' +
       '</div>' +
       '<div class="seats">' + html + '</div>' +
+      watchBlock +
       refillBlock +
       '<div class="row">' +
       (topUpAmt > 0 ? '<button class="primary" id="btnTopUp">从仓库补 ' + money(topUpAmt) + '</button>' : '') +
@@ -1138,6 +1249,19 @@
     if (view === 'room' && curCode) refreshRoom().then(renderRoom);
   }, 3000);
 
+  /* 刚被补上桌、还拿不到自己那一手的状态：每 2.5 秒请房主重推一次 */
+  setInterval(function () {
+    if (!curCode || offline) return;
+    var L = window.Lobby;
+    if (!L || !(window.Table && Table.isActive())) return;
+    var no = L.mySeatNo ? L.mySeatNo() : 0;
+    if (!no) return;
+    var sn = Table.snap ? Table.snap() : null;
+    if (sn && sn.me >= 0) return;
+    if (Table.refreshMe) Table.refreshMe();
+    if (chan) { try { chan.send({ type: 'broadcast', event: 'resync', payload: {} }); } catch (e) {} }
+  }, 2500);
+
   /* ---------- 给牌桌模块的接口 ---------- */
   window.Lobby = {
     sb: function () { return sb; },
@@ -1175,6 +1299,26 @@
     },
     refreshAndRenderRoom: function () {
       refreshRoom().then(function () { view = 'room'; renderRoom(); });
+    },
+    /* 观战队列：牌桌那边每局开始前取一个想坐的人，把 AI 换下去 */
+    isSpectator: function () { return spectator; },
+    takeSpectator: function () {
+      var now = Date.now(), pick = null;
+      Object.keys(waitSeen).forEach(function (k) {
+        var s = waitSeen[k];
+        if (!s) return;
+        if (now - s.at > 12000) { delete waitSeen[k]; return; }   // 十几秒没再喊，当掉线
+        if (!pick || s.at < pick.at) pick = s;
+      });
+      if (!pick) return null;
+      delete waitSeen[pick.profile_id];
+      return pick;
+    },
+    pushBackSpectator: function (s) { if (s && s.profile_id) waitSeen[s.profile_id] = s; },
+    /* 牌桌那边腾好位子后，用房间频道喊人（room-xxx 上挂着所有在房里的客户端） */
+    announceSeatFree: function (no) {
+      if (!chan || !curCode) return;
+      try { chan.send({ type: 'broadcast', event: 'seatFree', payload: { seat_no: +no || 0 } }); } catch (e) {}
     },
     leaveRoom: leaveRoom
   };
@@ -1226,6 +1370,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=16"></script>
+<script src="table.js?v=17"></script>
 </body>
 </html>
