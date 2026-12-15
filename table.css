@@ -851,6 +851,8 @@ body.pk-full main > .card {
   from{ opacity: 0; transform: translate(-50%,4px); }
   to{ opacity: 1; transform: translate(-50%,0); }
 }
+/* 同一手后续刷新重建时不再播入场动画，气泡稳定常驻、不反复闪 */
+.outs-bubble.static{ animation: none; }
 /* 自己的身份行在手牌左侧，气泡挂在它上方即可；超矮横屏再缩小一档，避免遮挡 */
 .pk-seat.me.inline .outs-bubble{ bottom: calc(100% + 2px); }
 @media (orientation: landscape) and (max-height: 430px){
