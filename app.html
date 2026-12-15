@@ -217,7 +217,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.17 · 只亮最大五张 / 提示不再闪</div>
+<div class="ver">v0.18 · 连续两次超时自动请出 / 玩家可自己离开房间</div>
 
 <!-- 成就达成横幅（只有自己看得到） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -578,6 +578,7 @@
       if (meRow) CK.set('lastroom', { room_code: code, seat_no: meRow.seat_no, chips: meRow.chips });
       // 座位表里没有我 = 观战（满桌进来的），开始广播「我想坐」
       spectator = !meRow;
+      if (roomRow && roomRow.host_id === profile.id) spectator = false;
     }
     subscribe(code);
     if (spectator) startWait(); else stopWait();
@@ -599,6 +600,8 @@
     if (a.error || !a.data) { curCode = null; view = 'home'; return; }
     roomRow = a.data;
     seats = b.data || [];
+    // 房主就算被摘了座位（连续超时被请出座位、或自己离座），也还是这台牌桌的主持人，不当观战
+    if (roomRow && roomRow.host_id === profile.id) spectator = false;
     // 座位表里已经有我了（含观战被补位、或直接坐进来的），把牌桌那一侧的座位号同步过去
     if (window.Table && Table.refreshMe) {
       var mineNow = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
@@ -1316,9 +1319,12 @@
     },
     pushBackSpectator: function (s) { if (s && s.profile_id) waitSeen[s.profile_id] = s; },
     /* 牌桌那边腾好位子后，用房间频道喊人（room-xxx 上挂着所有在房里的客户端） */
-    announceSeatFree: function (no) {
-      if (!chan || !curCode) return;
+    announceSeatFree: function (no) {      if (!chan || !curCode) return;
       try { chan.send({ type: 'broadcast', event: 'seatFree', payload: { seat_no: +no || 0 } }); } catch (e) {}
+    },
+    /* 被请出房间时，把本地座位缓存里的这一条也删掉，别被下一次补位又认领回去 */
+    dropSeatCache: function (no) {
+      seats = (seats || []).filter(function (s) { return s.seat_no !== +no; });
     },
     leaveRoom: leaveRoom
   };
@@ -1370,6 +1376,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=18"></script>
+<script src="table.js?v=19"></script>
 </body>
 </html>
