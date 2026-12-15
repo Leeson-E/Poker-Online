@@ -809,3 +809,52 @@ body.pk-full main > .card {
   .pk-mainacts{ justify-content: center; flex-wrap: wrap; }
   .pk-betrow{ width: 100%; }
 }
+
+/* ================= v0.24 多次发牌：新增公共牌慢发动画 + 反超牌气泡 ================= */
+/* 本次新补的公共牌（共享前缀不播）：从桌面上方翻落，只播一次，不保留 fill 以免压住最佳牌放大 */
+.pk-board .pcard.pk-deal{
+  animation: pkDealIn .42s cubic-bezier(.2,.9,.3,1.15);
+  will-change: transform, opacity;
+}
+@keyframes pkDealIn{
+  0%{ opacity: 0; transform: translateY(-22px) rotate(-9deg) scale(.82); }
+  60%{ opacity: 1; }
+  100%{ opacity: 1; transform: translateY(0) rotate(0) scale(1); }
+}
+
+/* 全下摊牌时落后玩家头像上方的「反超牌」气泡：一张点数/花色牌代表一种出路 */
+.outs-bubble{
+  position: absolute; left: 50%; bottom: calc(100% + 3px);
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px;
+  padding: 2px 4px; border-radius: 7px; white-space: nowrap; z-index: 9;
+  background: rgba(8,24,18,.94);
+  border: 1px solid rgba(120,210,255,.5);
+  box-shadow: 0 4px 14px rgba(0,0,0,.5), 0 0 12px rgba(80,190,255,.16);
+  animation: outBubbleIn .22s ease-out both;
+  pointer-events: none;
+}
+.outs-bubble::after{
+  content: ''; position: absolute; left: 50%; top: 100%; margin-left: -4px;
+  border: 4px solid transparent; border-top-color: rgba(120,210,255,.5);
+}
+.outs-bubble .ob-card{
+  display: inline-grid; place-items: center;
+  width: 15px; height: 21px; border-radius: 3px;
+  background: linear-gradient(180deg,#fdfaf1,#efe7d4);
+  color: #262b31; font-size: 9.5px; font-weight: 800; font-style: normal;
+  letter-spacing: -.2px; box-shadow: 0 1px 3px rgba(0,0,0,.45);
+}
+.outs-bubble .ob-card.suit svg{ width: 9px; height: 9px; }
+.outs-bubble .ob-card.suit.red{ color: #c0392b; }
+@keyframes outBubbleIn{
+  from{ opacity: 0; transform: translate(-50%,4px); }
+  to{ opacity: 1; transform: translate(-50%,0); }
+}
+/* 自己的身份行在手牌左侧，气泡挂在它上方即可；超矮横屏再缩小一档，避免遮挡 */
+.pk-seat.me.inline .outs-bubble{ bottom: calc(100% + 2px); }
+@media (orientation: landscape) and (max-height: 430px){
+  .outs-bubble{ padding: 1px 3px; gap: 2px; border-radius: 6px; }
+  .outs-bubble .ob-card{ width: 13px; height: 18px; font-size: 8.5px; }
+  .outs-bubble .ob-card.suit svg{ width: 8px; height: 8px; }
+}
