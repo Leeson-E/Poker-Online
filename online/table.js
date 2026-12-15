@@ -1416,14 +1416,17 @@
       mainHtml = mainRow.join('');
       // 第二行：池快捷 + 拉条 + 自定义金额；只能全下（无加注区间）时不显示
       if (canR && hi > lo) {
-        var betRow = [];
-        betRow.push('<button class="q" data-frac="0.5">½池</button>');
-        betRow.push('<button class="q" data-frac="0.75">¾池</button>');
-        betRow.push('<button class="q" data-frac="1">1池</button>');
-        betRow.push('<button class="q" data-frac="1.5">超池</button>');
-        betRow.push('<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + rv + '">');
-        betRow.push('<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '">');
-        betHtml = betRow.join('');
+        // 第一行：四个池快捷；第二行：拉条 + 自定义金额
+        var presetRow =
+          '<button class="q" data-frac="0.5">½池</button>' +
+          '<button class="q" data-frac="0.75">¾池</button>' +
+          '<button class="q" data-frac="1">1池</button>' +
+          '<button class="q" data-frac="1.5">超池</button>';
+        var sliderRow =
+          '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + rv + '">' +
+          '<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '">';
+        betHtml = '<div class="pk-bet-presets">' + presetRow + '</div>' +
+          '<div class="pk-bet-slider">' + sliderRow + '</div>';
       }
       // 底池 / 需跟注已在桌面和按钮上显示，这里只留一句最简提示，别把底栏撑宽
       noteHtml = '轮到你了';
