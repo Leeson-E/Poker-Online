@@ -24,7 +24,13 @@
     clockTick: null,
     topping: false,
     /* v0.12 新增 */
-    runView: -1           // 发多次时正在播第几条线（-1 = 没在播）
+    runView: -1,          // 发多次时正在播第几条线（-1 = 没在播）
+    /* v0.15 新增：轮到自己时的读秒 */
+    turnSeat: -1,         // 正在等谁行动（-1 = 没人在等）
+    turnStart: 0,         // 这一手开始等的时刻
+    turnMs: 22000,        // 和 waitAction 的超时保持一致
+    countShown: -1,       // 上一次画出来的秒数，用来判断「减一秒」
+    countTick: null
   };
 
   var BUYIN = 2000;       // 一桌带入额，也是每局开始前要补到的目标
@@ -44,7 +50,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=11';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=15';
     document.head.appendChild(l);
   }
 
@@ -179,6 +185,11 @@
         if (!t.hand || t.hand.ended) {
           await sleep(t.handNo === 0 ? 500 : 1600);
           if (!T.running) break;
+          // 有人在外面观战等位、这桌有 AI 或空位：这一局开始前把他换上来
+          await adoptSeated();   // 座位表里已经是真人、牌桌里还没他（含刚 take_seat 的观战者）
+          if (!T.running) break;
+          await trySeatSwap();   // 还有人满桌观战：腾一把椅子（空位优先，其次 AI）出来给他坐
+          if (!T.running) break;
           // 每局开始前：谁桌面筹码不到 2,000，先等他补满再发牌（不补就一直等，最多 9 秒）
           await waitTopups(9000);
           if (!T.running) break;
@@ -247,12 +258,14 @@
 
   function waitAction(idx) {
     return new Promise(function (resolve) {
+      T.turnSeat = idx; T.turnStart = Date.now(); T.countShown = -1;
       var timer = setTimeout(function () {
         delete T.waiters[idx];
+        if (T.turnSeat === idx) { T.turnSeat = -1; T.turnStart = 0; }
         var L = T.table && T.table.hand ? T.table.hand.legalActions(idx) : null;
         resolve(L && L.canCheck ? { type: 'check' } : { type: 'fold' });
         toast('超时自动' + (L && L.canCheck ? '过牌' : '弃牌'));
-      }, 22000);
+      }, T.turnMs);
       T.waiters[idx] = { resolve: resolve, timer: timer };
       pushAll();
     });
@@ -263,8 +276,143 @@
     if (!w) return false;
     clearTimeout(w.timer);
     delete T.waiters[tableIdx];
+    if (T.turnSeat === tableIdx) { T.turnSeat = -1; T.turnStart = 0; }
     w.resolve(action);
     return true;
+  }
+
+  /* ---------- 真人补位：空位 / AI 让给真人 ----------
+     一局开始前做两件事：
+     ① adoptSeated：座位表里已经是真人、牌桌里还没有他（含刚 take_seat 进来的观战者）→ 直接换上桌；
+        座位号已经在牌桌上（原来是 AI）就顶掉那个 AI，牌桌上根本没有这个号就往后加一格。
+     ② trySeatSwap：还有人在外面喊位（满桌观战）→ 腾一张椅子出来（优先空位，其次 AI），
+        喊他 take_seat，等座位表里出现后交给 ① 处理。 */
+  function seatObj(row) {
+    return {
+      index: 0,
+      name: row.nickname || ('座位' + row.seat_no),
+      isHuman: true,
+      chips: Math.max(0, Number(row.chips) || 0),
+      personality: null,
+      hands: 0, wins: 0, net: 0, lastPersonalityId: null
+    };
+  }
+
+  async function installSeat(row) {
+    var no = row.seat_no;
+    var ti = T.map.indexOf(no);
+    var s = seatObj(row);
+    if (ti >= 0) {
+      if (T.table.seats[ti] && T.table.seats[ti].isHuman) return false;   // 已经在桌上
+      s.index = ti;
+      T.table.seats[ti] = s;
+    } else {
+      if (T.table.seats.length >= 6) return false;
+      s.index = T.table.seats.length;
+      T.table.seats.push(s);
+      T.map.push(no);
+    }
+    delete T.skipSeats[no];
+    if (!T.seatCh[no]) {
+      try {
+        var ch = sb().channel('game:' + T.code + ':' + no, { config: { broadcast: { self: false } } });
+        await ch.subscribe();
+        T.seatCh[no] = ch;
+      } catch (e) {}
+    }
+    T.table.log(s.name + ' 坐上 ' + no + ' 号位' + (ti >= 0 ? '（顶替 AI）' : ''), 'hand');
+    pushAll();
+    return true;
+  }
+
+  async function adoptSeated() {
+    var lobby = window.Lobby;
+    if (!lobby || !lobby.getSeats) return 0;
+    var rows = (lobby.getSeats() || []).slice();
+    var n = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r || r.is_ai) continue;
+      var ti = T.map.indexOf(r.seat_no);
+      if (ti >= 0 && T.table.seats[ti] && T.table.seats[ti].isHuman) continue;
+      if (await installSeat(r)) n++;
+    }
+    return n;
+  }
+
+  async function trySeatSwap() {
+    var lobby = window.Lobby;
+    if (!lobby || !lobby.takeSpectator) return false;
+    var want = null;
+    try { want = lobby.takeSpectator(); } catch (e) { want = null; }
+    if (!want) return false;
+
+    var rows = (lobby.getSeats() || []).slice();
+    var has = {};
+    rows.forEach(function (s) { has[s.seat_no] = s; });
+
+    var target = 0, aiRow = null;
+    // ① 牌桌里本来有、现在空出来了
+    for (var k = 0; k < T.map.length; k++) if (!has[T.map[k]]) { target = T.map[k]; break; }
+    // ② 牌桌里根本没有的空位
+    if (!target) {
+      for (var n2 = 1; n2 <= 6; n2++) if (T.map.indexOf(n2) < 0 && !has[n2]) { target = n2; break; }
+    }
+    // ③ 把 AI 换下去（挑座位号最大的那个）
+    if (!target) {
+      aiRow = rows.filter(function (s) { return s.is_ai; })
+        .sort(function (a, b) { return b.seat_no - a.seat_no; })[0] || null;
+      if (!aiRow) { lobby.pushBackSpectator(want); return false; }
+      target = aiRow.seat_no;
+    }
+
+    var backupAi = null;
+    if (aiRow) {
+      var cur = T.map.indexOf(target) >= 0 ? T.table.seats[T.map.indexOf(target)] : null;
+      backupAi = { room_code: T.code, seat_no: aiRow.seat_no, nickname: aiRow.nickname, is_host: false, is_ai: true, chips: Math.max(0, cur ? cur.chips : 0), online: true };
+      var del = await sb().from('seats').delete().eq('room_code', T.code).eq('seat_no', aiRow.seat_no);
+      if (del.error) { lobby.pushBackSpectator(want); return false; }
+    }
+
+    // 喊人：走房间频道（观战的人监听的是 room-xxx，不是 game-xxx）
+    if (lobby.announceSeatFree) lobby.announceSeatFree(target);
+    else if (T.pub) T.pub.send({ type: 'broadcast', event: 'seatFree', payload: { seat_no: target } });
+
+    // 等观战的人自己坐进座位表，最多 3 秒
+    var got = false;
+    for (var i = 0; i < 15; i++) {
+      await sleep(200);
+      if (!T.running) break;
+      try {
+        var r = await sb().from('seats').select('seat_no,nickname,is_ai,chips,profile_id')
+          .eq('room_code', T.code).eq('seat_no', target).maybeSingle();
+        if (r.data && !r.data.is_ai && r.data.profile_id === want.profile_id) { got = true; break; }
+      } catch (e) {}
+    }
+    if (!got) {
+      if (backupAi) { try { await sb().from('seats').insert(backupAi); } catch (e) {} }
+      lobby.pushBackSpectator(want);
+      return false;
+    }
+    // 交给 adoptSeated 统一上桌（这一轮顺手把别的已入座真人也认领掉）
+    await adoptSeated();
+    return true;
+  }
+
+  /* 观战的人补位成功后，把自己从「没座位」切成「有座位」 */
+  function refreshMe() {
+    var lobby = window.Lobby;
+    if (!lobby || !lobby.mySeatNo) return;
+    var no = lobby.mySeatNo();
+    if (!no) return;
+    T.mySeatNo = no;
+    T.myIdx = (T.map || []).indexOf(no);
+    if (!T.seatSub && T.code) {
+      T.seatSub = sb().channel('game:' + T.code + ':' + no, { config: { broadcast: { self: false } } });
+      T.seatSub.on('broadcast', { event: 'priv' }, function (m) { onPriv(m.payload); });
+      T.seatSub.subscribe();
+    }
+    render();
   }
 
   /* ---------- 全下发牌次数：先全下者提案 + 其他人投票 ---------- */
@@ -744,19 +892,46 @@
     return T.equity;
   }
 
-  /* ---------------- 桌面上的自己手牌（只画牌，牌型/胜率放底栏） ---------------- */
+  /* ---------------- 桌面上的自己：头像/名字/筹码在左，手牌在右 ----------------
+     只画牌和身份信息，牌型/胜率放底栏。弃牌后手牌收起，身份信息照常显示。 */
   function myCardsHtml(snap) {
     var me = snap.me;
     if (me < 0 || !snap.seats[me]) return '';
     var s = snap.seats[me];
-    if (!s.cards || s.cards.length !== 2) return '';
-    if (s.folded) return '';
     var isBest = !!(T.bestSeats && T.bestSeats[me]);
-    return '<div class="pk-mycards' + (isBest ? ' bestwin' : '') + '">' +
-      s.cards.map(function (c) {
+    var folded = !!s.folded;
+    var hasCards = !!(s.cards && s.cards.length === 2) && !folded;
+
+    var dealer = (snap.button === me) ? '<div class="pk-dealer">D</div>' : '';
+
+    var tagCls = 'pk-tag', tagTxt = '&nbsp;';
+    if (folded) {
+      tagCls = 'pk-tag fold'; tagTxt = '弃牌';
+    } else if (s.allIn) {
+      tagCls = 'pk-tag allin'; tagTxt = '全下';
+    } else if (s.last) {
+      tagCls = (/加注|下注/.test(s.last) ? 'pk-tag raise' : 'pk-tag');
+      tagTxt = s.last + (s.bet > 0 && s.last !== '过牌' ? ' ' + money(s.bet) : '');
+    }
+
+    var seatCls = 'pk-seat me inline' +
+      (snap.toAct === me && !snap.ended ? ' act' : '') +
+      (folded ? ' fold' : '') + (s.allIn ? ' allin' : '');
+
+    var who = '<div class="' + seatCls + '">' +
+      '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
+      '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
+      '<span class="ch">' + money(s.chips) + '</span></div></div>' +
+      '<div class="' + tagCls + '">' + tagTxt + '</div></div>';
+
+    var hand = '';
+    if (hasCards) {
+      hand = '<div class="pk-myhand">' + s.cards.map(function (c) {
         return pcard(c, true, (s.win ? 'win ' : '') + (isBest ? 'best' : ''));
-      }).join('') +
-      '</div>';
+      }).join('') + '</div>';
+    }
+
+    return '<div class="pk-mycards' + (isBest ? ' bestwin' : '') + '">' + who + hand + '</div>';
   }
 
   function myHandText(snap) {
@@ -773,6 +948,27 @@
       } catch (e) { t = ''; }
     }
     return t;
+  }
+
+  /* ---------------- 上方中间的读秒 ---------------- */
+  function paintCount() {
+    var e = $('pkCount');
+    if (!e) { if (T.countTick) { clearInterval(T.countTick); T.countTick = null; } return; }
+    var mine = (T.turnSeat >= 0 && T.turnStart > 0 && T.snap && T.snap.me === T.turnSeat && !T.snap.ended);
+    if (!mine) {
+      if (T.countShown !== -2) { T.countShown = -2; e.className = 'pk-count'; e.textContent = ''; }
+      return;
+    }
+    var left = Math.max(0, Math.ceil((T.turnStart + T.turnMs - Date.now()) / 1000));
+    if (left === T.countShown) return;
+    T.countShown = left;
+    var hot = left <= 5;
+    e.className = 'pk-count on';
+    e.textContent = left + '';
+    if (hot) {
+      void e.offsetWidth;                 // 强制重排，让动画每一秒重新播一次
+      e.className = 'pk-count on hot';
+    }
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -862,20 +1058,23 @@
 
       var dealer = (snap.button === i) ? '<div class="pk-dealer">D</div>' : '';
 
-      seatsHtml += '<div class="' + cls + '" style="left:' + pos.x + '%;top:' + pos.y + '%">' +
-        '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
-        '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
-        '<span class="ch">' + money(s.chips) + '</span></div></div>' +
-        cardsHtml +
-        '<div class="' + tagCls + '">' + tagTxt + '</div>' +
-        '</div>';
+      // 自己不再单独占一个座位卡：头像/名字/筹码并进桌面下方的「自己」那一块
+      if (i !== me) {
+        seatsHtml += '<div class="' + cls + '" style="left:' + pos.x + '%;top:' + pos.y + '%">' +
+          '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
+          '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
+          '<span class="ch">' + money(s.chips) + '</span></div></div>' +
+          cardsHtml +
+          '<div class="' + tagCls + '">' + tagTxt + '</div>' +
+          '</div>';
+      }
 
       // 下注筹码
       if (s.bet > 0) {
         var bx, by;
         if (i === me) {
-          // 自己在桌面下方：筹码戳摆到座位卡右侧，别压名字和手牌
-          bx = pos.x + 11; by = pos.y + 3;
+          // 自己：身份信息已经并到手牌左侧，筹码戳摆到手牌右上、朝桌心方向
+          bx = pos.x + 13; by = pos.y - 7;
         } else if (pos.y <= 26) {
           // 顶部座位：筹码戳摆到座位卡右侧，别压底池
           bx = pos.x + 9.5; by = pos.y + 4;
@@ -951,6 +1150,8 @@
 
     if (snap.ended) {
       noteHtml = '本手结束，下一手马上开始…';
+    } else if (me < 0) {
+      noteHtml = '观战中：这桌满了，下一局有空位（或换下 AI）就把你补上';
     } else if (snap.run) {
       var rn = snap.run;
       if (rn.phase === 'propose') {
@@ -1035,6 +1236,7 @@
       '<span class="badge2">' + esc(snap.streetCn || '') + '</span>' +
       '<span class="badge2">房间 ' + T.code + '</span>' +
       '<span class="badge2 clock" id="pkClock">' + nowHM() + '</span>' +
+      '<div class="pk-count" id="pkCount"></div>' +
       '<div class="grow"></div>' +
       (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>' : '') +
       '</div>' +
@@ -1129,6 +1331,12 @@
       }, 20000);
     }
 
+    // 轮到自己时的读秒：上方中间一个数字，最后 5 秒标红放大、每减一秒闪一下
+    if (!T.countTick) {
+      T.countTick = setInterval(function () { paintCount(); }, 200);
+    }
+    paintCount();
+
     // 发牌次数弹窗倒计时
     if (T.runTick) { clearInterval(T.runTick); T.runTick = null; }
     var leftEl = $('pkRunLeft');
@@ -1213,6 +1421,7 @@
     if (T.role !== 'host') return;
     T.running = false;
     Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
+    T.turnSeat = -1; T.turnStart = 0; T.countShown = -1;
     if (T.nego && T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} }
     T.nego = null;
     try {
@@ -1247,6 +1456,7 @@
 
   function leave() {    T.running = false;
     Object.keys(T.waiters).forEach(function (k) { clearTimeout(T.waiters[k].timer); delete T.waiters[k]; });
+    T.turnSeat = -1; T.turnStart = 0; T.countShown = -1;
     if (T.nego) { if (T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} } T.nego = null; }
     closeChannels();
     T.active = false; T.snap = null; T.table = null; T.role = 'guest'; T.bust = false;
@@ -1260,6 +1470,9 @@
     leave: leave,
     watch: watch,
     refill: refillMe,
+    refreshMe: refreshMe,
+    mySeatNo: function () { return T.mySeatNo; },
+    repush: function () { if (T.role === 'host' && T.running && T.table) pushAll(); },
     chooseRuns: sendRunPick,
     isActive: function () { return T.active; },
     snap: function () { return T.snap; },
