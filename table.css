@@ -708,3 +708,64 @@ body.pk-full main > .card {
   .pk-actrow input[type=range]{ width: 64px; min-width: 44px; }
   .pk-actrow .amt{ width: 48px; }
 }
+
+/* ================= v0.21 底栏两行化（对齐单机版）+ 宝箱回金额右侧 ================= */
+/* 解除旧版横屏 height:26px 单行锁死，改为两行自适应高度 */
+.pk-bar{
+  flex-direction: column; align-items: stretch; gap: 4px;
+  height: auto; min-height: 0; padding-bottom: 2px;
+}
+.pk-bar-row1{
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.pk-bar-row1 .pk-bar-l{ flex: 0 0 auto; min-width: 0; }
+.pk-bar-row1 .pk-bar-c{
+  flex: 1 1 auto; min-width: 0; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 五个主操作按钮：固定高度 + flex 居中，文字不再偏上/偏下 */
+.pk-mainacts{
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end;
+  gap: 6px; margin: 0; flex-wrap: nowrap;
+}
+.pk-mainacts button{
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 30px; line-height: 1; padding: 0 13px; font-size: 12.5px;
+  min-width: 0; white-space: nowrap; box-sizing: border-box;
+}
+/* 第二行：池快捷 + 拉条 + 自定义输入，整体靠右、苗条 */
+.pk-betrow{
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end;
+  gap: 6px;
+}
+.pk-betrow .q{
+  height: 24px; line-height: 1; padding: 0 10px; font-size: 11px;
+  border-radius: 7px; white-space: nowrap; cursor: pointer;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(140,170,155,.28); color: #9fb8aa;
+}
+.pk-betrow .q:hover:not(:disabled){ color: #e9f3ec; background: rgba(255,255,255,.1); }
+.pk-betrow input[type=range]{
+  flex: 0 1 120px; width: 120px; min-width: 56px; height: 4px;
+  accent-color: #ecc777; cursor: pointer;
+}
+.pk-betrow .amt{
+  flex: 0 0 auto; width: 58px; height: 24px; padding: 0;
+  border-radius: 7px; text-align: center; box-sizing: border-box;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(236,199,119,.35);
+  color: #ecc777; font-family: inherit; font-size: 12px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pk-pot .pk-chest{ margin-left: 2px; }
+@media (orientation: landscape) and (max-height: 430px){
+  .pk-mainacts button{ height: 27px; padding: 0 10px; font-size: 11.5px; }
+  .pk-betrow .q{ height: 21px; font-size: 10.5px; padding: 0 8px; }
+  .pk-betrow .amt{ height: 21px; width: 52px; font-size: 11px; }
+  .pk-betrow input[type=range]{ width: 96px; }
+}
+@media (orientation: portrait){
+  .pk-bar-row1{ flex-wrap: wrap; }
+  .pk-bar-row1 .pk-bar-l{ flex: 1 1 100%; }
+  .pk-bar-row1 .pk-bar-c{ flex: 1 1 100%; text-align: left; white-space: normal; }
+  .pk-mainacts{ flex: 1 1 100%; justify-content: center; flex-wrap: wrap; }
+  .pk-betrow{ justify-content: center; flex-wrap: wrap; }
+}
