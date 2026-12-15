@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link rel="stylesheet" href="table.css?v=10">
+<link rel="stylesheet" href="table.css?v=11">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -161,6 +161,41 @@
   }
   .tw-out .got{color:var(--gold); font-weight:700}
   .tw-tip{margin-top:10px; font-size:11px; color:var(--muted); line-height:1.6}
+
+  /* ---------- 成就 ---------- */
+  .achv-toast{
+    position:fixed; left:50%; top:12px; z-index:78;
+    transform:translate(-50%,-160%); opacity:0; pointer-events:none;
+    display:flex; align-items:center; gap:11px; padding:9px 15px; border-radius:12px;
+    background:linear-gradient(180deg, rgba(30,50,41,.985), rgba(15,28,22,.985));
+    border:1px solid rgba(236,199,119,.55);
+    box-shadow:0 12px 34px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.04) inset;
+    max-width:min(480px,92vw);
+    transition:transform .34s cubic-bezier(.2,1.25,.4,1), opacity .22s;
+  }
+  .achv-toast.show{transform:translate(-50%,0); opacity:1}
+  .achv-toast .ico{font-size:21px; line-height:1}
+  .achv-toast .main{display:flex; flex-direction:column; gap:1px; min-width:0}
+  .achv-toast .kick{font-size:9px; letter-spacing:.16em; color:#8aa295; text-transform:uppercase}
+  .achv-toast .kick b{letter-spacing:0; font-size:9.5px}
+  .achv-toast .title{font-size:13.5px; color:#eef7f1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .achv-toast .meta{font-size:10.5px; color:#9db8a9}
+  .achv-toast .pts{font-size:10px; color:#8aa295; text-align:right; line-height:1.3; white-space:nowrap}
+  .achv-toast .pts strong{display:block; font-size:15px; color:var(--gold); font-variant-numeric:tabular-nums}
+  .tier-bronze{color:#c9a382}.tier-silver{color:#cfd8dd}.tier-gold{color:#ecc777}
+  .tier-diamond{color:#7fd6ff}.tier-master{color:#c79bff}.tier-king{color:#ff9d6e}
+
+  .aw-list{max-height:min(60vh,430px); overflow:auto; gap:5px}
+  .aw-row{
+    display:flex; gap:9px; align-items:flex-start; padding:6px 9px; border-radius:8px;
+    background:rgba(255,255,255,.028); border-left:3px solid rgba(255,255,255,.1);
+  }
+  .aw-row.on{background:rgba(236,199,119,.075); border-left-color:rgba(236,199,119,.85)}
+  .aw-row .aw-nm{font-size:12px; font-weight:600; white-space:nowrap; min-width:72px}
+  .aw-row .aw-ds{flex:1; min-width:0; font-size:10.5px; color:var(--muted); line-height:1.42}
+  .aw-row .aw-st{flex:0 0 auto; font-size:10.5px; white-space:nowrap; color:#6f8b7c; text-align:right; min-width:52px}
+  .aw-row.on .aw-st{color:var(--gold)}
+  .aw-legend{display:flex; gap:10px; flex-wrap:wrap; margin-top:9px; font-size:10px; color:#6f8b7c}
   @media (max-height:520px){
     .tw-box{padding:10px 12px}
     .tw-row{padding:5px 8px}
@@ -173,7 +208,7 @@
   <div class="logo"><i>♠</i>德州扑克<span class="tag">联机版 · 内测</span></div>
   <div class="grow"></div>
   <div class="who">
-    <button id="btnTalent" class="ghost" style="padding:6px 12px;font-size:12.5px">天赋</button>
+    <button id="btnAchv" class="ghost" style="padding:6px 12px;font-size:12.5px">成就</button>
     <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
     <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
     <span class="nick" id="nickBtn">-</span>
@@ -181,26 +216,23 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.11 · 天赋 / 补筹码弹窗 / 踢人</div>
+<div class="ver">v0.12 · 成就 / 逐次发牌动画 / 最大组合高亮</div>
 
-<!-- 天赋面板 -->
-<div class="tw-wrap" id="twWrap">
-  <div class="tw-box">
+<!-- 成就达成横幅（只有自己看得到） -->
+<div class="achv-toast" id="achvToast"></div>
+
+<!-- 成就面板 -->
+<div class="tw-wrap" id="awWrap">
+  <div class="tw-box" style="width:min(560px,95vw)">
     <div class="tw-h">
-      <b>天赋</b>
-      <span class="tw-pts" id="twPts">天赋点 <b>0</b></span>
+      <b>成就</b>
+      <span class="tw-pts" id="awSub">已获得 0 / 28</span>
       <div class="grow"></div>
-      <button id="twClose">关闭</button>
+      <button id="awClose">关闭</button>
     </div>
-    <div class="tw-list" id="twList"></div>
-    <div class="tw-foot">
-      <button class="primary" id="twPull1">单抽（10 点）</button>
-      <button id="twPull10">十连（90 点）</button>
-    </div>
-    <div class="tw-out" id="twOut"></div>
+    <div class="tw-list aw-list" id="awList"></div>
     <div class="tw-tip">
-      每打完一手牌 +1 天赋点（房主和客人都算）。<br>
-      天赋在发牌时自动生效：每手先按「被动触发」的概率判定，触发后按权重把两张底牌换成对应的牌型；换不出就按空牌计算（等于没触发）。
+      达成成就时顶部会弹横幅，只有你自己看得到。可重复成就会累计次数，右下角显示「×N」。
     </div>
   </div>
 </div>
@@ -607,180 +639,397 @@
     await refreshRoom(); renderRoom();
   }
 
-  /* ---------- 天赋（不含技能系统） ----------
-     每打完一手 +1 天赋点，抽奖提升：五个牌型方向各自的出现权重 + 每手触发概率。
-     发牌时由房主的引擎按每个座位自己的参数判定并换牌。 */
-  var TALENT_KEY = 'pkr.online.talent.v1';
-  var TALENT_DEFS = [
-    { id: 'flush', name: '同花', desc: '两张手牌同花色', base: 23.53, cap: 6.82, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
-    { id: 'straight', name: '连张', desc: '两张手牌相邻（34 / 56 / 78）', base: 15.69, cap: 4.55, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
-    { id: 'sc', name: '同花连张', desc: '同花色且相邻', base: 3.92, cap: 1.14, inc: { diamond: .1, king: .2 } },
-    { id: 'pair', name: '对子', desc: '两张手牌同点数', base: 5.88, cap: 1.70, inc: { diamond: .1, king: .2 } },
-    { id: 'high', name: '大于 7', desc: '两张手牌都大于 7', base: 28.51, cap: 8.26, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
-    { id: 'trigger', name: '被动触发', desc: '每手判定一次的概率', base: 0, cap: 15, inc: { bronze: .1, silver: .2, gold: .3, diamond: .4, king: .5 } }
+  /* ---------- 成就（照单机版 28 条；联机版不带天赋 / 技能） ----------
+     判定全部在本机做：达成后只在本机弹横幅，别人看不到。
+     判定用的一手牌数据来自房主广播的 snap（摊牌时所有人底牌都会下发）。 */
+  var PK = window.Poker;
+  var ACHV_KEY = 'pkr.online.achv.v1';
+  var TIER_CN = { bronze: '青铜', silver: '白银', gold: '黄金', diamond: '钻石', master: '宗师', king: '王者' };
+
+  var RANK_DESC = '；总资产每增加 10 万可重复获得一次，超过 100 万每增加 10% 可重复获得一次。';
+  var ACHV_DEFS = [
+    // —— 排行榜：全服（所有真人玩家）线上总资产排名 ——
+    { id: 'rank1', tier: 'diamond', name: '荣登榜首', desc: '线上所有玩家中，你的总资产排名第一' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 1 },
+    { id: 'rank2', tier: 'diamond', name: '梅开二度', desc: '线上所有玩家中，你的总资产排进前二' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 2 },
+    { id: 'rank3', tier: 'master', name: '三花聚顶', desc: '线上所有玩家中，你的总资产排进前三' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 3 },
+    { id: 'rank4', tier: 'master', name: '连中四元', desc: '线上所有玩家中，你的总资产排进前四' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 4 },
+    { id: 'rank5', tier: 'king', name: '五子登科', desc: '线上所有玩家中，你的总资产排进前五' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 5 },
+    // —— AK 手牌 ——
+    { id: 'win-ak', tier: 'silver', name: '大AK', desc: '以 AK 牌型赢下主池。', repeat: true, detect: detBigAK },
+    // —— 用大牌收下底池（还必须是全场最大的牌型） ——
+    { id: 'win-straight', tier: 'silver', name: '大顺子', desc: '以顺子牌型、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(4) },
+    { id: 'win-flush', tier: 'gold', name: '大同花', desc: '以同花牌型、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(5) },
+    { id: 'win-full', tier: 'gold', name: '大葫芦', desc: '以葫芦牌型、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(6) },
+    { id: 'win-quads', tier: 'diamond', name: '大炸弹', desc: '以炸弹（四条）牌型、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(7) },
+    { id: 'win-sf', tier: 'master', name: '大同花顺', desc: '以同花顺牌型、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(8, 'plain') },
+    { id: 'win-royal', tier: 'king', name: '皇家同花顺', desc: '以皇家同花顺、并以全场最大牌型收下主池。', repeat: true, detect: detWinCat(8, 'royal') },
+    // —— 拿着大牌还输 ——
+    { id: 'lose-ak', tier: 'silver', name: '小AK', desc: '以 AK 牌型输掉主池。', repeat: true, detect: detSmallAK },
+    { id: 'lose-straight', tier: 'gold', name: '小顺子', desc: '以顺子牌型输掉主池。', repeat: true, detect: detLoseCat(4) },
+    { id: 'lose-flush', tier: 'diamond', name: '小同花', desc: '以同花牌型输掉主池。', repeat: true, detect: detLoseCat(5) },
+    { id: 'lose-full', tier: 'master', name: '小葫芦', desc: '以葫芦牌型输掉主池。', repeat: true, detect: detLoseCat(6) },
+    { id: 'lose-quads', tier: 'king', name: '小炸弹', desc: '以炸弹（四条）牌型输掉主池。', repeat: true, detect: detLoseCat(7) },
+    { id: 'lose-sf', tier: 'king', name: '小同花顺', desc: '以同花顺牌型输掉主池。', repeat: true, detect: detLoseCat(8) },
+    // —— 手牌梗 ——
+    { id: 'hand-27', tier: 'gold', name: '真AK', desc: '手牌 2、7，收下主池。', repeat: true, detect: detHand27 },
+    { id: 'hand-aa', tier: 'diamond', name: '死法+1', desc: '手牌 AA，输掉主池。', repeat: true, detect: detHandAA },
+    { id: 'hand-22', tier: 'diamond', name: '双2传奇', desc: '手牌 22，收下主池。', repeat: true, detect: detHand22 },
+    // —— 牌局局面 ——
+    { id: 'allin3', tier: 'master', name: '笑到最后', desc: '至少 3 家全下，你以全场最大牌型赢下主池。', repeat: true, detect: detAllIn3 },
+    { id: 'oneshot', tier: 'gold', name: '只开一枪', desc: '首次加注后所有人弃牌。', repeat: true, detect: detOneShot },
+    { id: 'win-not-needed', tier: 'diamond', name: '我是懦夫', desc: '弃牌后，最后结算时自己是最大的组合。', repeat: true, detect: detWinNotNeeded },
+    { id: 'nice-fold', tier: 'bronze', name: 'NICE FOLD', desc: '翻牌后弃牌，最终比牌时场上确实有人比你大。', repeat: true, detect: detNiceFold },
+    { id: 'riverkill', tier: 'gold', name: '河杀', desc: '河牌后完成反超，收下主池。', repeat: true, detect: detRiverKill },
+    // —— 资产 ——
+    { id: 'rich10000', tier: 'master', name: '万元户', desc: '总资产首次达到 1 万；之后每多 1 万再升一级。', repeat: true, kind: 'rich' },
+    { id: 'bluff', tier: 'diamond', name: '偷鸡成功', desc: '翻牌后你开过枪，最后靠把对手全部打跑收下主池。', repeat: true, detect: detBluff }
   ];
-  var AIR_BASE = 22.47, TRIGGER_BASE = 5, TRIGGER_CAP = 20;
-  var PULL_TIERS = [{ t: 'bronze', p: 63.30 }, { t: 'silver', p: 23.90 }, { t: 'gold', p: 8.80 }, { t: 'diamond', p: 3.50 }, { t: 'king', p: 0.50 }];
-  var TIER_CN = { bronze: '青铜', silver: '白银', gold: '黄金', diamond: '钻石', king: '王者' };
-  var PULL_COST = 10, PULL10_COST = 90, PITY_MAX = 100;
+  function achvById(id) { return ACHV_DEFS.filter(function (a) { return a.id === id; })[0] || null; }
 
-  function readTalent() {
-    var out = { pts: 0, spent: 0, pulls: 0, pity: 0, items: [], lastHand: 0 };
+  // 存档格式：{ id: { n: 次数, t: 最近达成时间, lv: 上次领奖时的资产档位 } }
+  function readAchv() {
     try {
-      var o = JSON.parse(localStorage.getItem(TALENT_KEY) || 'null') || {};
-      out.pts = Math.max(0, Math.floor(Number(o.pts) || 0));
-      out.spent = Math.max(0, Math.floor(Number(o.spent) || 0));
-      out.pulls = Math.max(0, Math.floor(Number(o.pulls) || 0));
-      out.pity = Math.max(0, Math.floor(Number(o.pity) || 0));
-      out.lastHand = Math.max(0, Math.floor(Number(o.lastHand) || 0));
-      out.items = (Array.isArray(o.items) ? o.items : []).filter(function (x) { return x && x.id; })
-        .map(function (x) { return { id: x.id, tier: x.tier }; });
-    } catch (e) { /* 读不出来就当全新 */ }
-    return out;
+      var o = JSON.parse(localStorage.getItem(ACHV_KEY) || '{}');
+      if (!o || typeof o !== 'object') return {};
+      var out = {};
+      Object.keys(o).forEach(function (k) {
+        var v = o[k];
+        if (typeof v === 'number' || typeof v === 'string') out[k] = { n: 1, t: Number(v) || 0 };
+        else if (v && typeof v === 'object') {
+          var r = { n: Math.max(1, Number(v.n) || 1), t: Number(v.t) || 0 };
+          if (v.lv != null) r.lv = Number(v.lv) || 0;
+          out[k] = r;
+        }
+      });
+      return out;
+    } catch (e) { return {}; }
   }
-  function writeTalent(o) { try { localStorage.setItem(TALENT_KEY, JSON.stringify(o)); } catch (e) {} }
+  function writeAchv(o) { try { localStorage.setItem(ACHV_KEY, JSON.stringify(o)); } catch (e) { } }
 
-  function talentIncrements(items) {
-    var inc = {};
-    TALENT_DEFS.forEach(function (d) {
-      var s = 0;
-      (items || []).forEach(function (it) { if (it.id === d.id && d.inc[it.tier]) s += d.inc[it.tier]; });
-      inc[d.id] = Math.min(d.cap, Math.round(s * 100) / 100);
-    });
-    return inc;
-  }
-  function talentWeights(items) {
-    var inc = talentIncrements(items), w = {}, sumInc = 0;
-    TALENT_DEFS.forEach(function (d) {
-      if (d.id === 'trigger') return;
-      w[d.id] = Math.round((d.base + inc[d.id]) * 100) / 100;
-      sumInc += inc[d.id];
-    });
-    w.air = Math.max(0, Math.round((AIR_BASE - sumInc) * 100) / 100);
-    return w;
-  }
-  function talentTriggerProb(items) {
-    var inc = talentIncrements(items);
-    return Math.min(TRIGGER_CAP, TRIGGER_BASE + inc.trigger);
-  }
-  function talentFullMap(items) {
-    var inc = talentIncrements(items), map = {};
-    TALENT_DEFS.forEach(function (d) { map[d.id] = inc[d.id] >= d.cap - 1e-9; });
-    return map;
-  }
-  function pullCombos(items) {
-    var full = talentFullMap(items), out = [];
-    TALENT_DEFS.forEach(function (d) {
-      if (full[d.id]) return;
-      Object.keys(d.inc).forEach(function (t) { if (d.inc[t] > 0) out.push({ id: d.id, tier: t }); });
-    });
-    return out;
-  }
-  function rollTier(rng) {
-    var p = (typeof rng === 'function' ? rng() : rng) * 100, acc = 0;
-    for (var i = 0; i < PULL_TIERS.length; i++) { acc += PULL_TIERS[i].p; if (p < acc) return PULL_TIERS[i].t; }
-    return 'bronze';
-  }
-  function rollPull(o, rng) {
-    var r = rng || Math.random;
-    var combos = pullCombos(o.items);
-    o.pulls += 1; o.pity += 1;
-    if (!combos.length) return null;
-    var forcedKing = o.pity >= PITY_MAX && combos.some(function (c) { return c.tier === 'king'; });
-    var tier = forcedKing ? 'king' : rollTier(r);
-    var cand = combos.filter(function (c) { return c.tier === tier; });
-    if (!cand.length) {
-      var tiersLeft = [];
-      combos.forEach(function (c) { if (tiersLeft.indexOf(c.tier) < 0) tiersLeft.push(c.tier); });
-      var pool = PULL_TIERS.filter(function (t) { return tiersLeft.indexOf(t.t) >= 0; });
-      var total = 0;
-      pool.forEach(function (t) { total += t.p; });
-      var x = r() * total, acc = 0, t2 = pool[pool.length - 1].t;
-      for (var i = 0; i < pool.length; i++) { acc += pool[i].p; if (x < acc) { t2 = pool[i].t; break; } }
-      cand = combos.filter(function (c) { return c.tier === t2; });
+  // 总资产档位：每 10 万一级；到 100 万后每 +10% 一级（和单机版同一套算法）
+  function assetLevel(total) {
+    var lv = 0, next = 100000;
+    while (total >= next && lv < 500) {
+      lv++;
+      next = next < 1000000 ? next + 100000 : Math.round(next * 1.1);
     }
-    if (!cand.length) cand = combos;
-    var pick = cand[Math.floor(r() * cand.length)];
-    if (pick.tier === 'king') o.pity = 0;
-    var item = { id: pick.id, tier: pick.tier };
-    o.items.push(item);
-    return item;
-  }
-  function doPull(n) {
-    var o = readTalent();
-    var bal = Math.max(0, o.pts - o.spent);
-    var cost = n >= 10 ? PULL10_COST : PULL_COST;
-    if (bal < cost) return { ok: false, msg: '天赋点不够，还差 ' + (cost - bal) + ' 点（每打完一手 +1 点）' };
-    if (!pullCombos(o.items).length) return { ok: false, msg: '六个方向都已经满了' };
-    var got = [];
-    for (var i = 0; i < n; i++) { var it = rollPull(o); if (!it) break; got.push(it); }
-    var realCost = got.length >= n ? cost : PULL_COST * got.length;
-    o.spent += realCost;
-    writeTalent(o);
-    return { ok: true, items: got, cost: realCost };
+    return lv;
   }
 
-  function renderTalent() {
-    var o = readTalent();
-    var bal = Math.max(0, o.pts - o.spent);
-    $('twPts').innerHTML = '天赋点 <b>' + bal + '</b>' + (o.pulls ? '　已抽 ' + o.pulls + ' 次' : '');
-    var inc = talentIncrements(o.items), full = talentFullMap(o.items);
-    var used = 0;
-    var html = '';
-    TALENT_DEFS.forEach(function (d) {
-      used += inc[d.id];
-      var show;
-      if (d.id === 'trigger') {
-        show = (TRIGGER_BASE + inc.trigger).toFixed(1) + '% <i>/ ' + TRIGGER_CAP + '%</i>';
-      } else {
-        show = (inc[d.id] > 0 ? '<b>+' + inc[d.id].toFixed(2) + '</b> ' : '') +
-          '<i>' + (d.base + inc[d.id]).toFixed(2) + '% / ' + (d.base + d.cap).toFixed(2) + '%</i>';
+  /* ---------- 一手牌的判定工具 ---------- */
+  function snapBoard(snap) {
+    var rs = snap.result && snap.result.runs;
+    if (rs && rs.length) return rs[rs.length - 1].board || [];
+    return snap.board || [];
+  }
+  function mySeatOf(snap) { return (snap.me >= 0 && snap.seats[snap.me]) ? snap.seats[snap.me] : null; }
+  function myHole(snap) {
+    var s = mySeatOf(snap);
+    return (s && s.cards && s.cards.length === 2) ? s.cards : null;
+  }
+  function myEval(snap, board) {
+    var c = myHole(snap);
+    return c ? PK.eval7(c.concat(board)) : null;
+  }
+  function mainGain(snap) {
+    var m = ((snap.result && snap.result.summary) || []).filter(function (x) { return x.seat === snap.me; })[0];
+    return m ? (m.mainGain || 0) : 0;
+  }
+  function oppHands(snap, board, includeFolded) {
+    var out = [];
+    snap.seats.forEach(function (s, i) {
+      if (i === snap.me) return;
+      if (!includeFolded && s.folded) return;
+      if (!s.cards || s.cards.length !== 2) return;
+      out.push({ seat: i, hand: PK.eval7(s.cards.concat(board)) });
+    });
+    return out;
+  }
+  function holeRanks(snap) {
+    var c = myHole(snap);
+    if (!c) return null;
+    return c.map(function (x) { return x.r; }).sort(function (a, b) { return a - b; });
+  }
+  function isRoyal(h) { return !!h && h.cat === 8 && h.tie && h.tie[0] === 14; }
+  function isHoleAK(snap) { var r = holeRanks(snap); return !!r && r[0] === 13 && r[1] === 14; }
+
+  function detWinCat(cat, royal) {
+    return function (snap) {
+      if (!snap.result || snap.result.byFold) return false;
+      var board = snapBoard(snap);
+      if (board.length < 5) return false;
+      var mine = myEval(snap, board);
+      if (!mine || mine.cat !== cat) return false;
+      if (royal === 'royal' && !isRoyal(mine)) return false;
+      if (royal === 'plain' && isRoyal(mine)) return false;
+      if (!(mainGain(snap) > 0)) return false;
+      var o = oppHands(snap, board, false);
+      if (!o.length) return false;
+      return o.every(function (x) { return PK.cmpHand(mine, x.hand) >= 0; });
+    };
+  }
+  function detLoseCat(cat) {
+    return function (snap) {
+      if (!snap.result || snap.result.byFold) return false;
+      var board = snapBoard(snap);
+      if (board.length < 5) return false;
+      var mine = myEval(snap, board);
+      if (!mine || mine.cat !== cat) return false;
+      return mainGain(snap) <= 0;
+    };
+  }
+  function detBigAK(snap) { return isHoleAK(snap) && mainGain(snap) > 0; }
+  function detSmallAK(snap) {
+    if (!isHoleAK(snap)) return false;
+    if (!snap.result || snap.result.byFold) return false;
+    var board = snapBoard(snap);
+    if (board.length < 5) return false;
+    return mainGain(snap) <= 0;
+  }
+  function detHand27(snap) { var r = holeRanks(snap); return !!r && r[0] === 2 && r[1] === 7 && mainGain(snap) > 0; }
+  function detHand22(snap) { var r = holeRanks(snap); return !!r && r[0] === 2 && r[1] === 2 && mainGain(snap) > 0; }
+  function detHandAA(snap) {
+    var r = holeRanks(snap);
+    if (!r || r[0] !== 14 || r[1] !== 14) return false;
+    if (!snap.result || snap.result.byFold) return false;
+    var board = snapBoard(snap);
+    if (board.length < 5) return false;
+    return mainGain(snap) <= 0;
+  }
+  function detAllIn3(snap) {
+    if (!snap.result) return false;
+    if ((snap.result.allInCount || 0) < 3) return false;
+    if (!(mainGain(snap) > 0)) return false;
+    var board = snapBoard(snap);
+    var mine = myEval(snap, board);
+    if (!mine) return false;
+    var o = oppHands(snap, board, false);
+    if (!o.length) return false;
+    return o.every(function (x) { return PK.cmpHand(mine, x.hand) >= 0; });
+  }
+  function detOneShot(snap) {
+    if (!snap.result || !snap.result.byFold) return false;
+    if (!(mainGain(snap) > 0)) return false;
+    var acts = snap.result.actions || [];
+    var raises = acts.filter(function (a) { return a.type === 'raise' || a.type === 'allin'; });
+    if (!raises.length) return false;
+    if (raises[0].seat !== snap.me) return false;
+    return raises.length === 1;
+  }
+  function detWinNotNeeded(snap) {
+    if (!snap.result || snap.result.byFold) return false;
+    var board = snapBoard(snap);
+    if (board.length < 3) return false;
+    var s = mySeatOf(snap);
+    if (!s || !s.folded) return false;
+    var mine = myEval(snap, board);
+    if (!mine) return false;
+    var o = oppHands(snap, board, false);
+    if (!o.length) return false;
+    return o.every(function (x) { return PK.cmpHand(mine, x.hand) >= 0; });
+  }
+  function detNiceFold(snap) {
+    if (!snap.result || !snap.result.actions) return false;
+    var myFold = snap.result.actions.filter(function (a) { return a.seat === snap.me && a.type === 'fold'; })[0];
+    if (!myFold) return false;
+    if (['flop', 'turn', 'river'].indexOf(myFold.street) < 0) return false;
+    var board = snapBoard(snap);
+    if (board.length < 3) return false;
+    var mine = myEval(snap, board);
+    if (!mine) return false;
+    var o = oppHands(snap, board, false);
+    if (!o.length) return false;
+    return o.some(function (x) { return PK.cmpHand(x.hand, mine) > 0; });
+  }
+  function detRiverKill(snap) {
+    if (!snap.result || snap.result.byFold) return false;
+    if (snap.street !== 'river') return false;
+    var board = snapBoard(snap);
+    if (board.length < 5) return false;
+    var s = mySeatOf(snap);
+    if (!s || s.folded) return false;
+    var mine = myEval(snap, board);
+    if (!mine) return false;
+    var turn = board.slice(0, 4);
+    var holes = [];
+    snap.seats.forEach(function (x, i) {
+      if (i === snap.me || x.folded) return;
+      if (x.cards && x.cards.length === 2) holes.push(x.cards);
+    });
+    if (!holes.length) return false;
+    var mineTurn = PK.eval7(myHole(snap).concat(turn));
+    var behind = holes.some(function (h) { return PK.cmpHand(PK.eval7(h.concat(turn)), mineTurn) > 0; });
+    if (!behind) return false;
+    var best = holes.every(function (h) { return PK.cmpHand(mine, PK.eval7(h.concat(board))) >= 0; });
+    return best && mainGain(snap) > 0;
+  }
+  function detBluff(snap) {
+    if (!snap.result || !snap.result.byFold) return false;
+    if (!(mainGain(snap) > 0)) return false;
+    var board = snapBoard(snap);
+    if (board.length < 3) return false;
+    var acts = snap.result.actions || [];
+    return acts.some(function (a) {
+      return a.seat === snap.me && (a.type === 'raise' || a.type === 'allin') &&
+        ['flop', 'turn', 'river'].indexOf(a.street) >= 0;
+    });
+  }
+
+  /* ---------- 横幅（一次一条，2.8 秒换下一条，最后一条留到下一手开始） ---------- */
+  var achvQueue = [], achvTimer = null;
+  function toastNext() {
+    var el = $('achvToast');
+    if (!el) return;
+    clearTimeout(achvTimer); achvTimer = null;
+    var it = achvQueue[0];
+    if (!it) { el.classList.remove('show'); return; }
+    var meta = [];
+    if (it.n > 1) meta.push('第 ' + it.n + ' 次');
+    if (it.label) meta.push(it.label);
+    el.innerHTML = '<span class="ico">🏆</span><div class="main">' +
+      '<div class="kick">ACHIEVEMENT · <b class="tier-' + it.tier + '">' + (TIER_CN[it.tier] || '') + '</b></div>' +
+      '<div class="title">恭喜达成「<b class="tier-' + it.tier + '">' + esc(it.name) + '</b>」</div>' +
+      (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') +
+      '</div>';
+    el.classList.add('show');
+    if (achvQueue.length > 1) {
+      achvTimer = setTimeout(function () { achvTimer = null; achvQueue.shift(); toastNext(); }, 2800);
+    }
+  }
+  function pushToast(def, n, label) {
+    achvQueue.push({ name: def.name, tier: def.tier, n: n, label: label || '' });
+    if (!achvTimer) toastNext();
+  }
+  function clearAchvToast() { clearTimeout(achvTimer); achvTimer = null; achvQueue = []; var el = $('achvToast'); if (el) el.classList.remove('show'); }
+
+  /* ---------- 资产 / 排名 ---------- */
+  var curTotal = 0, myRank = 0, rankAt = 0, rankBusy = false;
+
+  function totalAsset(snap) {
+    var bank = Number((profile && profile.bankroll) || 0);
+    var onTable = 0;
+    if (snap && snap.me >= 0 && snap.seats && snap.seats[snap.me]) onTable = Math.max(0, snap.seats[snap.me].chips || 0);
+    return bank + onTable;
+  }
+
+  function unlock(id, label) {
+    var def = achvById(id);
+    if (!def) return false;
+    var map = readAchv();
+    var rec = map[id];
+    if (rec && !def.repeat) return false;
+    var capLv = 0;
+    if (def.capAsset) {
+      capLv = Math.max(1, assetLevel(curTotal));
+      if (rec && rec.lv == null) { rec.lv = capLv; map[id] = rec; writeAchv(map); }
+      if (capLv <= (rec && rec.lv != null ? rec.lv : 0)) return false;
+    }
+    var n = (rec ? rec.n : 0) + 1;
+    map[id] = def.capAsset ? { n: n, t: Date.now(), lv: capLv } : { n: n, t: Date.now() };
+    writeAchv(map);
+    pushToast(def, n, label);
+    if ($('awWrap') && $('awWrap').classList.contains('show')) renderAchv();
+    return true;
+  }
+
+  // 万元户：按总资产每 1 万升一级，一次跨多档就按档数补
+  function checkRich() {
+    var level = Math.floor(curTotal / 10000);
+    if (level < 1) return false;
+    var map = readAchv();
+    var rec = map.rich10000 || { n: 0, t: Date.now(), lv: 0 };
+    var prev = rec.lv || 0;
+    if (level <= prev) return false;
+    rec.n = (rec.n || 0) + (level - prev);
+    rec.lv = level;
+    rec.t = Date.now();
+    map.rich10000 = rec;
+    writeAchv(map);
+    var def = achvById('rich10000');
+    if (def) pushToast(def, rec.n, '总资产 ' + level + ' 万');
+    if ($('awWrap') && $('awWrap').classList.contains('show')) renderAchv();
+    return true;
+  }
+
+  // 全服排名：最多 30 秒查一次，只比线上总资产（仓库余额）
+  function refreshRank(cb) {
+    var now = Date.now();
+    if (rankBusy || now - rankAt < 30000) { if (cb) cb(myRank); return; }
+    rankBusy = true; rankAt = now;
+    sb.from('profiles').select('id,bankroll').then(function (r) {
+      rankBusy = false;
+      if (r.error || !r.data || !r.data.length) { if (cb) cb(myRank); return; }
+      var rows = r.data.slice().sort(function (a, b) { return (Number(b.bankroll) || 0) - (Number(a.bankroll) || 0); });
+      var idx = -1;
+      rows.forEach(function (x, i) { if (x.id === profile.id) idx = i; });
+      if (idx >= 0) {
+        myRank = idx + 1;
+        ACHV_DEFS.forEach(function (a) {
+          if (a.kind === 'rank' && myRank <= a.rank) unlock(a.id, '线上第 ' + myRank + ' 名');
+        });
       }
-      html += '<div class="tw-row' + (full[d.id] ? ' full' : '') + '">' +
-        '<span class="nm">' + d.name + '</span>' +
-        '<span class="ds">' + d.desc + '</span>' +
-        '<span class="vl">' + show + '</span></div>';
-    });
-    $('twList').innerHTML = html;
+      if (cb) cb(myRank);
+    }).catch(function () { rankBusy = false; if (cb) cb(myRank); });
   }
 
-  function showPull(res) {
-    if (!res.ok) { $('twOut').innerHTML = '<span style="color:#ff9d9d">' + res.msg + '</span>'; return; }
-    var parts = res.items.map(function (it) {
-      var d = TALENT_DEFS.filter(function (x) { return x.id === it.id; })[0];
-      var add = d ? d.inc[it.tier] : 0;
-      return '<span class="got">' + (TIER_CN[it.tier] || '') + ' ' + (d ? d.name : it.id) + '</span>' +
-        (add ? ' +' + add + '%' : '');
+  /* ---------- 面板 ---------- */
+  function achvState(def, rec) {
+    if (!rec || !rec.n) return '可获得';
+    if (!def.repeat) return '已获得';
+    if (def.capAsset) {
+      var lv = Math.max(1, assetLevel(curTotal));
+      return lv > (rec.lv || 0) ? '可获得' : '已获得';
+    }
+    return '已获得';
+  }
+  function renderAchv() {
+    var map = readAchv();
+    var got = ACHV_DEFS.filter(function (d) { return map[d.id] && map[d.id].n > 0; }).length;
+    $('awSub').textContent = '已获得 ' + got + ' / ' + ACHV_DEFS.length +
+      (myRank ? '　线上第 ' + myRank + ' 名' : '');
+    var html = '';
+    ACHV_DEFS.forEach(function (d) {
+      var rec = map[d.id];
+      var st = achvState(d, rec);
+      var on = !!(rec && rec.n);
+      html += '<div class="aw-row' + (on ? ' on' : '') + '">' +
+        '<span class="aw-nm tier-' + d.tier + '">' + esc(d.name) + '</span>' +
+        '<span class="aw-ds">' + esc(d.desc) + '</span>' +
+        '<span class="aw-st">' + st + (on && d.repeat ? ' ×' + rec.n : '') + '</span></div>';
     });
-    $('twOut').innerHTML = '抽到：' + parts.join('　') + '　<span style="color:#6f8b7c">（花 ' + res.cost + ' 点）</span>';
-    renderTalent();
+    $('awList').innerHTML = html;
   }
 
-  window.Talent = {
-    // 给房主引擎用的参数：每手触发概率 + 五个方向的权重
-    params: function () {
-      var o = readTalent();
-      return { p: talentTriggerProb(o.items), w: talentWeights(o.items) };
+  window.Achv = {
+    // 每手结算时由 table.js 调一次（同一手只判一次）
+    check: function (snap) {
+      if (!snap || !snap.ended || !snap.result) return;
+      if (snap.handNo === window.Achv._last) return;
+      window.Achv._last = snap.handNo;
+      curTotal = totalAsset(snap);
+      ACHV_DEFS.forEach(function (d) {
+        if (d.kind === 'rank' || d.kind === 'rich') return;
+        if (d.detect) { try { if (d.detect(snap)) unlock(d.id); } catch (e) { } }
+      });
+      checkRich();
+      refreshRank();
     },
-    nameOf: function (id) {
-      var d = TALENT_DEFS.filter(function (x) { return x.id === id; })[0];
-      return d ? d.name : id;
+    // 新的一手开始时清掉横幅（和单机版一致：横幅留到下一手）
+    clearToast: clearAchvToast,
+    refreshTotal: function (snap) { curTotal = totalAsset(snap); return curTotal; },
+    open: function () {
+      curTotal = totalAsset(window.Table && Table.snap ? Table.snap() : null);
+      renderAchv();
+      $('awWrap').classList.add('show');
+      refreshRank(function () { renderAchv(); });
     },
-    // 每打完一手 +1 点，同一手只加一次
-    countHand: function (handNo) {
-      var o = readTalent();
-      if (!(handNo > o.lastHand)) return;
-      o.lastHand = handNo;
-      o.pts += 1;
-      writeTalent(o);
-    },
-    open: function () { renderTalent(); $('twOut').innerHTML = ''; $('twWrap').classList.add('show'); }
+    render: renderAchv,
+    defs: ACHV_DEFS
   };
 
-  $('btnTalent').onclick = function () { window.Talent.open(); };
-  $('twClose').onclick = function () { $('twWrap').classList.remove('show'); };
-  $('twPull1').onclick = function () { showPull(doPull(1)); };
-  $('twPull10').onclick = function () { showPull(doPull(10)); };
+  $('btnAchv').onclick = function () { window.Achv.open(); };
+  $('awClose').onclick = function () { $('awWrap').classList.remove('show'); };
+
 
   /* ---------- 昵称 ---------- */
   $('nickBtn').onclick = async function () {
@@ -874,6 +1123,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=15"></script>
+<script src="table.js?v=16"></script>
 </body>
 </html>
