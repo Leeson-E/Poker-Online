@@ -212,11 +212,12 @@
     <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
     <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
     <span class="nick" id="nickBtn">-</span>
+    <span class="nick" id="offTag" style="display:none;color:#e0a35c;font-size:11px">离线缓存</span>
   </div>
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.12 · 成就 / 逐次发牌动画 / 最大组合高亮</div>
+<div class="ver">v0.14 · 成就 / 逐次发牌 / 最大组合 / 本地缓存</div>
 
 <!-- 成就达成横幅（只有自己看得到） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -226,7 +227,7 @@
   <div class="tw-box" style="width:min(560px,95vw)">
     <div class="tw-h">
       <b>成就</b>
-      <span class="tw-pts" id="awSub">已获得 0 / 28</span>
+      <span class="tw-pts" id="awSub">已获得 0 / 22</span>
       <div class="grow"></div>
       <button id="awClose">关闭</button>
     </div>
@@ -259,6 +260,67 @@
   var SB_URL = 'https://ugarwobabesjcmymgjam.supabase.co';
   var SB_KEY = 'sb_publishable_PoZWLKqLPG4v2lz16FCOdg_T7fD_D6n';
   var BUYIN = 2000, CHECKIN_BONUS = 2000, SEATS = 6;
+  var AUTH_KEY = 'sb-ugarwobabesjcmymgjam-auth-token';
+
+  /* ---------- 本地缓存 ----------
+     一个账号的数据落在本机：登录态、昵称、仓库余额、签到、上次房间、成就。
+     网页版走 localStorage；安卓外壳里同时镜像到原生 SharedPreferences，
+     这样 WebView 数据被清掉也能把账号找回来。 */
+  var CK = (function () {
+    var P = 'pkr.online.cache.';
+    var nat = null;
+    try { nat = (typeof window.NativeCache !== 'undefined') ? window.NativeCache : null; } catch (e) { nat = null; }
+    function nk(k) { return P + k + '.v1'; }
+    function get(k, dft) {
+      try {
+        var s = localStorage.getItem(nk(k));
+        if (s) return JSON.parse(s);
+      } catch (e) { }
+      try {
+        if (nat) {
+          var v = nat.load(nk(k));
+          if (v) return JSON.parse(v);
+        }
+      } catch (e) { }
+      return dft;
+    }
+    function set(k, v) {
+      var s;
+      try { s = JSON.stringify(v); } catch (e) { return; }
+      try { localStorage.setItem(nk(k), s); } catch (e) { }
+      try { if (nat) nat.save(nk(k), s); } catch (e) { }
+    }
+    function del(k) {
+      try { localStorage.removeItem(nk(k)); } catch (e) { }
+      try { if (nat) nat.remove(nk(k)); } catch (e) { }
+    }
+    /* 把原生备份里的东西填回 localStorage（WebView 数据没了时用） */
+    function restore() {
+      if (!nat) return 0;
+      var ks = [];
+      try { ks = JSON.parse(nat.keys() || '[]'); } catch (e) { return 0; }
+      var n = 0;
+      for (var i = 0; i < ks.length; i++) {
+        try {
+          if (!localStorage.getItem(ks[i])) {
+            var v = nat.load(ks[i]);
+            if (v != null && v !== '') { localStorage.setItem(ks[i], v); n++; }
+          }
+        } catch (e) { }
+      }
+      return n;
+    }
+    /* 登录态单独镜像一份，重启 App 不会变成新号 */
+    function backupAuth() {
+      if (!nat) return;
+      try {
+        var v = localStorage.getItem(AUTH_KEY);
+        if (v) nat.save(AUTH_KEY, v);
+      } catch (e) { }
+    }
+    return { get: get, set: set, del: del, restore: restore, backupAuth: backupAuth, hasNative: !!nat };
+  })();
+  var restoredN = CK.restore();
 
   var $v = document.getElementById('view');
   if (typeof supabase === 'undefined') {
@@ -273,9 +335,43 @@
   window.__sb = sb;
   var profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
   var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0;
+  var offline = false;
+
+  /* 网络请求兜底超时：不联网时别让界面一直转圈 */
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = setTimeout(function () {
+        if (done) return; done = true;
+        reject(new Error('请求超时，可能是网络断了'));
+      }, ms || 9000);
+      Promise.resolve(p).then(function (v) {
+        if (done) return; done = true; clearTimeout(t); resolve(v);
+      }, function (e) {
+        if (done) return; done = true; clearTimeout(t); reject(e);
+      });
+    });
+  }
+  function goOffline() {
+    if (offline) return;
+    offline = true;
+    var c = CK.get('profile', null);
+    if (c && c.p) profile = c.p;
+    paintTop();
+    if (view === 'home') renderHome();
+  }
+  function needOnline() {
+    if (!offline) return true;
+    toast('现在是离线状态，联网后再操作');
+    return false;
+  }
 
   function $(id) { return document.getElementById(id); }
   function money(n) { return (n || 0).toLocaleString('en-US'); }
+  function hmTime(ts) {
+    var d = new Date(ts || Date.now());
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
   function toast(msg) {
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -293,11 +389,14 @@
 
   /* ---------- 身份 ---------- */
   async function ensureAuth() {
-    var s = await sb.auth.getSession();
-    if (!s.data.session) {
-      var r = await sb.auth.signInAnonymously();
-      if (r.error) throw r.error;
-    }
+    var s = null;
+    try { s = await sb.auth.getSession(); } catch (e) { throw e; }
+    if (s && s.data && s.data.session) { CK.backupAuth(); return; }
+    // 本地确实没有登录态才去匿名注册。网络错误不要走到这里，否则会换成新号、资产清零。
+    if (s && s.error) throw s.error;
+    var r = await sb.auth.signInAnonymously();
+    if (r.error) throw r.error;
+    CK.backupAuth();
   }
 
   async function loadProfile() {
@@ -308,6 +407,7 @@
     if (!r.data) {
       await sb.from('profiles').insert({ id: uid, nickname: '玩家' + Math.floor(1000 + Math.random() * 9000) });
       r = await sb.from('profiles').select('id,nickname,bankroll,last_checkin,checkin_streak').eq('id', uid).maybeSingle();
+      if (r.error) throw r.error;
     }
     profile = r.data;
     if (!profile.nickname || profile.nickname === '玩家') {
@@ -315,12 +415,17 @@
       await sb.from('profiles').update({ nickname: nick }).eq('id', profile.id);
       profile.nickname = nick;
     }
+    // 缓存这一份：下次开 App 先拿它秒开，断网也有东西看
+    CK.set('profile', { p: profile, t: Date.now() });
+    CK.backupAuth();
   }
 
   /* ---------- 顶部 ---------- */
   function paintTop() {
     $('bank').textContent = money(profile.bankroll);
     $('nickBtn').textContent = profile.nickname || '-';
+    var ot = $('offTag');
+    if (ot) ot.style.display = offline ? '' : 'none';
     var done = profile.last_checkin === todayCN();
     var btn = $('btnCheckin');
     var ns = nextStreak();
@@ -333,6 +438,7 @@
 
   /* ---------- 签到 ---------- */
   async function doCheckin() {
+    if (!needOnline()) return;
     var r = await sb.rpc('claim_checkin');
     if (r.error) { toast('签到失败：' + r.error.message); return; }
     var row = Array.isArray(r.data) ? r.data[0] : r.data;
@@ -350,10 +456,30 @@
   }
 
   async function renderHome() {
-    var mine = await mySeatAnywhere();
+    var mine = null, fromCache = false;
+    if (offline) {
+      mine = CK.get('lastroom', null);
+      fromCache = !!mine;
+    } else {
+      try {
+        mine = await mySeatAnywhere();
+        if (mine) CK.set('lastroom', mine); else CK.del('lastroom');
+      } catch (e) {
+        // 连不上就用手上缓存的那份，至少知道上次在哪个房间
+        mine = CK.get('lastroom', null);
+        fromCache = !!mine;
+        offline = true;
+        paintTop();
+      }
+    }
+    var ck = CK.get('profile', null);
+    var stamp = offline
+      ? '<div class="hint" style="margin:0 0 14px;color:#e0a35c">离线中，下面显示的是本机上存的上次数据' + (ck && ck.t ? '（' + hmTime(ck.t) + ' 同步）' : '') + '。联网后刷新就是最新的。</div>'
+      : '';
     $v.innerHTML =
       '<div class="card">' +
       '<h1>和朋友开一桌</h1>' +
+      stamp +
       '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离房 30 分钟内回同一个房间，筹码原样保留。</p>' +
       (mine ? '<div class="hint" style="margin:0 0 16px">你还在房间 <b style="color:var(--gold)">' + mine.room_code + '</b> 的 ' + mine.seat_no + ' 号位，桌面 ' + money(mine.chips) + '。</div>' : '') +
       '<div class="row" style="margin-bottom:16px">' +
@@ -375,6 +501,7 @@
   }
 
   async function createRoom() {
+    if (!needOnline()) return;
     var code = null;
     for (var i = 0; i < 6; i++) {
       var c = newCode();
@@ -399,6 +526,7 @@
   }
 
   async function joinByCode(code) {
+    if (!needOnline()) return false;
     var r = await sb.from('rooms').select('code,status').eq('code', code).maybeSingle();
     if (r.error) { toast('查询失败：' + r.error.message); return false; }
     if (!r.data) { toast('没有这个房间，或者已经解散'); return false; }
@@ -436,6 +564,10 @@
   async function enterRoom(code) {
     curCode = code; view = 'room';
     await refreshRoom();
+    if (seats && seats.length) {
+      var meRow = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
+      if (meRow) CK.set('lastroom', { room_code: code, seat_no: meRow.seat_no, chips: meRow.chips });
+    }
     subscribe(code);
     renderRoom();
     if (window.Table) Table.watch();
@@ -605,11 +737,14 @@
   }
 
   async function leaveRoom() {
+    if (!needOnline()) return;
     var t = await sb.rpc('leave_seat', { p_code: curCode });
     if (!t.error) {
       var row = Array.isArray(t.data) ? t.data[0] : t.data;
       if (row && row.msg) toast(row.msg);
       if (row && typeof row.out_bankroll === 'number') { profile.bankroll = row.out_bankroll; paintTop(); }
+      CK.del('lastroom');
+      CK.set('profile', { p: profile, t: Date.now() });
     }
     unsubscribe();
     if (window.Table) Table.leave();
@@ -646,14 +781,7 @@
   var ACHV_KEY = 'pkr.online.achv.v1';
   var TIER_CN = { bronze: '青铜', silver: '白银', gold: '黄金', diamond: '钻石', master: '宗师', king: '王者' };
 
-  var RANK_DESC = '；总资产每增加 10 万可重复获得一次，超过 100 万每增加 10% 可重复获得一次。';
   var ACHV_DEFS = [
-    // —— 排行榜：全服（所有真人玩家）线上总资产排名 ——
-    { id: 'rank1', tier: 'diamond', name: '荣登榜首', desc: '线上所有玩家中，你的总资产排名第一' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 1 },
-    { id: 'rank2', tier: 'diamond', name: '梅开二度', desc: '线上所有玩家中，你的总资产排进前二' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 2 },
-    { id: 'rank3', tier: 'master', name: '三花聚顶', desc: '线上所有玩家中，你的总资产排进前三' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 3 },
-    { id: 'rank4', tier: 'master', name: '连中四元', desc: '线上所有玩家中，你的总资产排进前四' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 4 },
-    { id: 'rank5', tier: 'king', name: '五子登科', desc: '线上所有玩家中，你的总资产排进前五' + RANK_DESC, repeat: true, capAsset: true, kind: 'rank', rank: 5 },
     // —— AK 手牌 ——
     { id: 'win-ak', tier: 'silver', name: '大AK', desc: '以 AK 牌型赢下主池。', repeat: true, detect: detBigAK },
     // —— 用大牌收下底池（还必须是全场最大的牌型） ——
@@ -680,8 +808,6 @@
     { id: 'win-not-needed', tier: 'diamond', name: '我是懦夫', desc: '弃牌后，最后结算时自己是最大的组合。', repeat: true, detect: detWinNotNeeded },
     { id: 'nice-fold', tier: 'bronze', name: 'NICE FOLD', desc: '翻牌后弃牌，最终比牌时场上确实有人比你大。', repeat: true, detect: detNiceFold },
     { id: 'riverkill', tier: 'gold', name: '河杀', desc: '河牌后完成反超，收下主池。', repeat: true, detect: detRiverKill },
-    // —— 资产 ——
-    { id: 'rich10000', tier: 'master', name: '万元户', desc: '总资产首次达到 1 万；之后每多 1 万再升一级。', repeat: true, kind: 'rich' },
     { id: 'bluff', tier: 'diamond', name: '偷鸡成功', desc: '翻牌后你开过枪，最后靠把对手全部打跑收下主池。', repeat: true, detect: detBluff }
   ];
   function achvById(id) { return ACHV_DEFS.filter(function (a) { return a.id === id; })[0] || null; }
@@ -892,9 +1018,12 @@
       (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') +
       '</div>';
     el.classList.add('show');
-    if (achvQueue.length > 1) {
-      achvTimer = setTimeout(function () { achvTimer = null; achvQueue.shift(); toastNext(); }, 2800);
-    }
+    // 一条只停 2.8 秒，到点就走；队列空了自动收回
+    achvTimer = setTimeout(function () {
+      achvTimer = null;
+      achvQueue.shift();
+      toastNext();
+    }, 2800);
   }
   function pushToast(def, n, label) {
     achvQueue.push({ name: def.name, tier: def.tier, n: n, label: label || '' });
@@ -932,45 +1061,6 @@
     return true;
   }
 
-  // 万元户：按总资产每 1 万升一级，一次跨多档就按档数补
-  function checkRich() {
-    var level = Math.floor(curTotal / 10000);
-    if (level < 1) return false;
-    var map = readAchv();
-    var rec = map.rich10000 || { n: 0, t: Date.now(), lv: 0 };
-    var prev = rec.lv || 0;
-    if (level <= prev) return false;
-    rec.n = (rec.n || 0) + (level - prev);
-    rec.lv = level;
-    rec.t = Date.now();
-    map.rich10000 = rec;
-    writeAchv(map);
-    var def = achvById('rich10000');
-    if (def) pushToast(def, rec.n, '总资产 ' + level + ' 万');
-    if ($('awWrap') && $('awWrap').classList.contains('show')) renderAchv();
-    return true;
-  }
-
-  // 全服排名：最多 30 秒查一次，只比线上总资产（仓库余额）
-  function refreshRank(cb) {
-    var now = Date.now();
-    if (rankBusy || now - rankAt < 30000) { if (cb) cb(myRank); return; }
-    rankBusy = true; rankAt = now;
-    sb.from('profiles').select('id,bankroll').then(function (r) {
-      rankBusy = false;
-      if (r.error || !r.data || !r.data.length) { if (cb) cb(myRank); return; }
-      var rows = r.data.slice().sort(function (a, b) { return (Number(b.bankroll) || 0) - (Number(a.bankroll) || 0); });
-      var idx = -1;
-      rows.forEach(function (x, i) { if (x.id === profile.id) idx = i; });
-      if (idx >= 0) {
-        myRank = idx + 1;
-        ACHV_DEFS.forEach(function (a) {
-          if (a.kind === 'rank' && myRank <= a.rank) unlock(a.id, '线上第 ' + myRank + ' 名');
-        });
-      }
-      if (cb) cb(myRank);
-    }).catch(function () { rankBusy = false; if (cb) cb(myRank); });
-  }
 
   /* ---------- 面板 ---------- */
   function achvState(def, rec) {
@@ -985,8 +1075,7 @@
   function renderAchv() {
     var map = readAchv();
     var got = ACHV_DEFS.filter(function (d) { return map[d.id] && map[d.id].n > 0; }).length;
-    $('awSub').textContent = '已获得 ' + got + ' / ' + ACHV_DEFS.length +
-      (myRank ? '　线上第 ' + myRank + ' 名' : '');
+    $('awSub').textContent = '已获得 ' + got + ' / ' + ACHV_DEFS.length;
     var html = '';
     ACHV_DEFS.forEach(function (d) {
       var rec = map[d.id];
@@ -1008,20 +1097,16 @@
       window.Achv._last = snap.handNo;
       curTotal = totalAsset(snap);
       ACHV_DEFS.forEach(function (d) {
-        if (d.kind === 'rank' || d.kind === 'rich') return;
         if (d.detect) { try { if (d.detect(snap)) unlock(d.id); } catch (e) { } }
       });
-      checkRich();
-      refreshRank();
     },
-    // 新的一手开始时清掉横幅（和单机版一致：横幅留到下一手）
+    // 新的一手开始时清掉横幅
     clearToast: clearAchvToast,
     refreshTotal: function (snap) { curTotal = totalAsset(snap); return curTotal; },
     open: function () {
       curTotal = totalAsset(window.Table && Table.snap ? Table.snap() : null);
       renderAchv();
       $('awWrap').classList.add('show');
-      refreshRank(function () { renderAchv(); });
     },
     render: renderAchv,
     defs: ACHV_DEFS
@@ -1101,24 +1186,42 @@
   }
 
   (async function boot() {
+    // 先用本机缓存把人名、仓库余额画出来，别等网络转圈
+    var ck0 = CK.get('profile', null);
+    if (ck0 && ck0.p && ck0.p.id) {
+      profile = ck0.p;
+      offline = true;
+      paintTop();
+      try { await renderHome(); } catch (e) { }
+    }
     try {
-      await ensureAuth();
-      await loadProfile();
-      var s = await sb.rpc('settle_my_stashes');
+      await withTimeout(ensureAuth(), 12000);
+      await withTimeout(loadProfile(), 12000);
+      offline = false;
+      var s = await withTimeout(sb.rpc('settle_my_stashes'), 12000);
       if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
       paintTop();
       // 带 ?room=房间码 的邀请链接：直接入座进桌，不用再输码
       var rq = roomParam();
       if (rq) {
-        var ok = await joinByCode(rq);
+        var ok = await withTimeout(joinByCode(rq), 15000);
         if (ok) return;
         history.replaceState(null, '', location.pathname);
       }
       await renderHome();
     } catch (e) {
-      $v.innerHTML = '<div class="card"><h1>连不上服务器</h1>' +
-        '<p class="sub">' + esc(e.message || String(e)) + '</p>' +
-        '<button class="primary" onclick="location.reload()">重试</button></div>';
+      if (ck0 && ck0.p && ck0.p.id) {
+        // 有缓存就不把人挡在错误页外面，直接进离线只读视图
+        offline = true;
+        profile = ck0.p;
+        paintTop();
+        try { await renderHome(); } catch (er) { }
+        toast('连不上服务器，先显示本机缓存；联网后刷新即可');
+      } else {
+        $v.innerHTML = '<div class="card"><h1>连不上服务器</h1>' +
+          '<p class="sub">' + esc(e.message || String(e)) + '</p>' +
+          '<button class="primary" onclick="location.reload()">重试</button></div>';
+      }
     }
   })();
 })();
