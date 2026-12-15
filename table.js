@@ -57,7 +57,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=16';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=17';
     document.head.appendChild(l);
   }
 
@@ -76,6 +76,19 @@
     return '<div class="pcard ' + (red ? 'red ' : '') + (extra || '') + '">' +
       '<span class="rank">' + (P.RANK_SYM[c.r] || c.r) + '</span>' +
       '<span class="pip">' + (SUIT_SVG[c.s] || '') + '</span></div>';
+  }
+
+  // 全下摊牌过程中，落后玩家头像上方的「反超牌」气泡：一张点数/花色牌代表一种出路
+  function outsBubble(chips) {
+    if (!chips || !chips.length) return '';
+    var parts = chips.map(function (x) {
+      if (x.suit) {
+        var red = (x.suit === 'h' || x.suit === 'd');
+        return '<i class="ob-card suit' + (red ? ' red' : '') + '">' + (SUIT_SVG[x.suit] || '') + '</i>';
+      }
+      return '<i class="ob-card">' + (P.RANK_SYM[x.rank] || x.rank) + '</i>';
+    }).join('');
+    return '<div class="outs-bubble">' + parts + '</div>';
   }
 
   /* ---------------- 座位坐标（自己永远在正下方） ---------------- */
@@ -750,30 +763,46 @@
     return n;
   }
 
-  /* ---------- 发多次：逐条线播发牌动画 ---------- */
-  // 把第 r 条线的公共牌一张一张亮出来（客户端按 runStage 只显示前 N 张）
-  async function revealRunBoard(board) {
-    var b = board || [];
-    for (var k = 1; k <= b.length; k++) {
-      if (!T.running) return;
-      T.runStage = k;
-      pushAll();
-      await sleep(150);
+  /* ---------- 发多次：共享公共牌不重发，只逐张慢发本线新增的牌 ---------- */
+  function sameCard(a, b) { return !!a && !!b && a.r === b.r && a.s === b.s; }
+
+  // 全下前已发出的公共牌在每条线里是同一份（引擎 prepareRuns 的共享前缀），
+  // 求所有线的最长公共前缀长度；切到下一条线时这些牌保留，不清空、不重播动画。
+  function sharedBoardLen(runList) {
+    if (!runList || !runList.length) return 0;
+    var first = runList[0].board || [];
+    var len = first.length;
+    for (var r = 1; r < runList.length; r++) {
+      var b = runList[r].board || [];
+      var i = 0;
+      while (i < len && i < b.length && sameCard(first[i], b[i])) i++;
+      len = i;
     }
-    T.runStage = b.length;
+    return len;
   }
 
   async function playRunouts(h) {
     T.runView = -1; T.runStage = -1;
+    T.dealtKeys = {};
     var rs = (h && h.result && h.result.runs) ? h.result.runs : null;
     if (!rs || rs.length < 2) return;
+    var shared = sharedBoardLen(rs);
     for (var r = 0; r < rs.length; r++) {
       if (!T.running) break;
       T.runView = r;
-      T.runStage = 0;          // 先清空公共牌位，再从翻牌开始亮
+      // 保留共享前缀（翻牌/转牌），只把本线新增的后缀收掉，再从 shared 之后逐张慢发
+      T.runStage = shared;
       pushAll();
-      await sleep(300);
-      await revealRunBoard(rs[r].board);
+      await sleep(320);
+      var board = rs[r].board || [];
+      for (var k = shared + 1; k <= board.length; k++) {
+        if (!T.running) return;
+        T.runStage = k;
+        pushAll();
+        await sleep(430);          // 未发的公共牌放慢，便于看清
+      }
+      T.runStage = board.length;
+      pushAll();
       if (!T.running) break;
       await sleep(900);        // 留一点时间给这一条线的收池明细看
     }
@@ -1106,7 +1135,9 @@
       '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
       '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
       '<span class="ch">' + money(s.chips) + '</span></div></div>' +
-      '<div class="' + tagCls + '">' + tagTxt + '</div></div>';
+      '<div class="' + tagCls + '">' + tagTxt + '</div>' +
+      outsBubble((T.outsMap || {})[me]) +
+      '</div>';
 
     var hand = '';
     if (hasCards) {
@@ -1187,6 +1218,36 @@
       var stg = (typeof snap.runStage === 'number' && snap.runStage >= 0) ? snap.runStage : (rl.board || []).length;
       viewBoard = (rl.board || []).slice(0, stg);
     }
+
+    // 每换一手重置发牌动画去重集合与反超牌缓存
+    if (T._dealHand !== snap.handNo) {
+      T._dealHand = snap.handNo;
+      T.dealtKeys = {};
+      T.outsCache = null;
+    }
+
+    // 多条线共享的公共牌前缀长度：这些牌只静态展示，不重播发牌动画
+    var runShared = playingRun ? sharedBoardLen(snap.result.runList) : 0;
+
+    // 反超牌：摊牌/发多次过程中公共牌未满 5 张、且至少两家有手牌时，给落后者算出路
+    var outsMap = {};
+    if (snap.ended && viewBoard.length < 5) {
+      var holes = [];
+      snap.seats.forEach(function (s, i) {
+        if (!s.folded && s.cards && s.cards.length === 2) holes.push({ seat: i, cards: s.cards });
+      });
+      if (holes.length >= 2) {
+        var rv = (typeof snap.runView === 'number') ? snap.runView : -1;
+        var okey = snap.handNo + '|' + rv + '|' + viewBoard.length + '|' +
+          viewBoard.map(function (c) { return c.r + c.s; }).join('');
+        if (!T.outsCache || T.outsCache.key !== okey) {
+          try { T.outsCache = { key: okey, map: P.outsKnown(holes, viewBoard, null) || {} }; }
+          catch (e) { T.outsCache = { key: okey, map: {} }; }
+        }
+        outsMap = T.outsCache.map;
+      }
+    }
+    T.outsMap = outsMap;
     // 并列最大的人都算进去：每个人的最佳五张都高亮，但只高亮「真的进了这五张」的牌
     var bestSet = {}, bestSeats = {}, bestText = '', bestHole = {};
     if (snap.ended && viewBoard.length >= 5) {
@@ -1276,6 +1337,7 @@
           '<div class="row"><div class="pk-avwrap"><div class="pk-avatar">' + esc(s.name.slice(0, 1)) + '</div>' + dealer + '</div>' +
           '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
           '<span class="ch">' + money(s.chips) + '</span></div></div>' +
+          outsBubble(outsMap[i]) +
           cardsHtml +
           '<div class="' + tagCls + '">' + tagTxt + '</div>' +
           '</div>';
@@ -1305,6 +1367,13 @@
       var c = viewBoard[bi];
       if (!c) { boardHtml += '<div class="pcard slot"></div>'; continue; }
       var ex = bestSet[c.r + c.s] ? 'best' : '';
+      // 仅本次新补的公共牌（共享前缀之后、当前最后一张）播一次发牌动画；
+      // 同一阶段的重复渲染不重播（dealtKeys 去重）
+      if (playingRun && bi >= runShared && bi === viewBoard.length - 1) {
+        var dk = snap.handNo + '|' + snap.runView + '|' + bi + '|' + c.r + c.s;
+        if (!T.dealtKeys) T.dealtKeys = {};
+        if (!T.dealtKeys[dk]) { T.dealtKeys[dk] = 1; ex += ' pk-deal'; }
+      }
       boardHtml += pcard(c, true, ex);
     }
     // 发多次播放进度 + 牌型最大提示（并排放一行，别叠到别的东西上）
