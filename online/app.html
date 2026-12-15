@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link rel="stylesheet" href="table.css?v=9">
+<link rel="stylesheet" href="table.css?v=10">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -114,6 +114,58 @@
     .who button{padding:4px 8px !important; font-size:11px !important}
     .nick{max-width:86px; overflow:hidden; text-overflow:ellipsis}
   }
+
+  /* ---- 座位卡右上角的踢人按钮（只有房主、开局前可见） ---- */
+  .seat{position:relative}
+  .seat .kick{
+    position:absolute; right:5px; top:4px; width:19px; height:19px; line-height:17px;
+    text-align:center; border-radius:50%; font-size:14px; font-weight:700;
+    color:#ff9d9d; border:1px solid rgba(255,110,110,.45); background:rgba(60,14,14,.55);
+    cursor:pointer; padding:0; transition:.15s;
+  }
+  .seat .kick:hover{background:rgba(190,40,40,.85); color:#fff; border-color:#ff8a8a}
+
+  /* ---- 天赋 / 确认 覆盖层 ---- */
+  .tw-wrap{
+    position:fixed; inset:0; z-index:80; display:none;
+    align-items:center; justify-content:center; padding:16px;
+    background:rgba(2,8,6,.72); backdrop-filter:blur(3px);
+  }
+  .tw-wrap.show{display:flex}
+  .tw-box{
+    width:min(560px,96vw); max-height:88vh; overflow:auto; padding:16px 18px;
+    background:linear-gradient(180deg,#123127,#0a1e18); border:1px solid rgba(236,199,119,.42);
+    border-radius:16px; box-shadow:0 24px 60px rgba(0,0,0,.6);
+  }
+  .tw-h{display:flex; align-items:center; gap:10px; margin-bottom:10px}
+  .tw-h b{font-size:16px; color:var(--gold)}
+  .tw-h .grow{flex:1}
+  .tw-h button{padding:5px 12px; font-size:12.5px}
+  .tw-pts{font-size:12px; color:#cfe6d8; font-variant-numeric:tabular-nums}
+  .tw-pts b{color:var(--gold); font-size:14px}
+  .tw-list{display:flex; flex-direction:column; gap:6px}
+  .tw-row{
+    display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:9px;
+    background:rgba(0,0,0,.24); border:1px solid rgba(255,255,255,.07);
+  }
+  .tw-row .nm{font-size:13px; font-weight:600; min-width:66px}
+  .tw-row .ds{flex:1; font-size:11px; color:var(--muted); line-height:1.35}
+  .tw-row .vl{font-size:12px; color:var(--gold); font-variant-numeric:tabular-nums; white-space:nowrap}
+  .tw-row .vl i{color:#6f8b7c; font-style:normal; font-size:10.5px}
+  .tw-row.full .vl{color:#7fb7ff}
+  .tw-foot{display:flex; gap:9px; margin-top:12px; flex-wrap:wrap}
+  .tw-foot button{flex:1; min-width:120px}
+  .tw-out{
+    margin-top:10px; font-size:12px; color:#cfe6d8; line-height:1.7;
+    max-height:150px; overflow:auto;
+  }
+  .tw-out .got{color:var(--gold); font-weight:700}
+  .tw-tip{margin-top:10px; font-size:11px; color:var(--muted); line-height:1.6}
+  @media (max-height:520px){
+    .tw-box{padding:10px 12px}
+    .tw-row{padding:5px 8px}
+    .tw-row .ds{display:none}
+  }
 </style>
 </head>
 <body>
@@ -121,6 +173,7 @@
   <div class="logo"><i>♠</i>德州扑克<span class="tag">联机版 · 内测</span></div>
   <div class="grow"></div>
   <div class="who">
+    <button id="btnTalent" class="ghost" style="padding:6px 12px;font-size:12.5px">天赋</button>
     <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
     <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
     <span class="nick" id="nickBtn">-</span>
@@ -128,7 +181,41 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.10 · 座位贴手牌 + 百手自测</div>
+<div class="ver">v0.11 · 天赋 / 补筹码弹窗 / 踢人</div>
+
+<!-- 天赋面板 -->
+<div class="tw-wrap" id="twWrap">
+  <div class="tw-box">
+    <div class="tw-h">
+      <b>天赋</b>
+      <span class="tw-pts" id="twPts">天赋点 <b>0</b></span>
+      <div class="grow"></div>
+      <button id="twClose">关闭</button>
+    </div>
+    <div class="tw-list" id="twList"></div>
+    <div class="tw-foot">
+      <button class="primary" id="twPull1">单抽（10 点）</button>
+      <button id="twPull10">十连（90 点）</button>
+    </div>
+    <div class="tw-out" id="twOut"></div>
+    <div class="tw-tip">
+      每打完一手牌 +1 天赋点（房主和客人都算）。<br>
+      天赋在发牌时自动生效：每手先按「被动触发」的概率判定，触发后按权重把两张底牌换成对应的牌型；换不出就按空牌计算（等于没触发）。
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认框 -->
+<div class="tw-wrap" id="cfWrap">
+  <div class="tw-box" style="width:min(360px,92vw)">
+    <div class="tw-h"><b id="cfTitle">确认</b></div>
+    <div class="tw-tip" id="cfMsg" style="margin-top:0"></div>
+    <div class="tw-foot">
+      <button class="primary" id="cfYes">确定</button>
+      <button id="cfNo">取消</button>
+    </div>
+  </div>
+</div>
 
 <script src="vendor/engine.js"></script>
 <script src="vendor/ai.js"></script>
@@ -357,6 +444,16 @@
     var mySeat = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
     var isHost = roomRow.host_id === profile.id;
 
+    // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里
+    if (!isHost && !mySeat && seats.length > 0) {
+      unsubscribe();
+      if (window.Table) Table.leave();
+      curCode = null; view = 'home'; roomRow = null; seats = [];
+      toast('你已被房主请出这个房间');
+      renderHome();
+      return;
+    }
+
     var html = '';
     for (var i = 1; i <= SEATS; i++) {
       var s = byNo[i];
@@ -368,6 +465,7 @@
         if (s.is_ai) badges += '<span class="badge ai">AI</span>';
         if (!s.online && !s.is_ai) badges += '<span class="badge off">离线</span>';
         html += '<div class="seat' + (s.profile_id === profile.id ? ' me' : '') + '" data-seat="' + i + '">' +
+          (isHost && !s.is_host ? '<button class="kick" data-kick="' + i + '" title="踢出房间">×</button>' : '') +
           '<div class="nm">' + esc(s.nickname) + badges + '</div>' +
           '<div class="ch">桌面 ' + money(s.chips) + '</div>' +
           '<div style="font-size:11px;color:var(--muted)">' + i + ' 号位</div></div>';
@@ -446,6 +544,17 @@
         await refreshRoom(); renderRoom();
       };
     });
+
+    // 房主开局前踢人：座位卡右上角的 ×，点了先问一句
+    Array.prototype.forEach.call(document.querySelectorAll('[data-kick]'), function (el) {
+      el.onclick = function (e) {
+        e.stopPropagation();
+        var no = +el.getAttribute('data-kick');
+        var s = seats.filter(function (x) { return x.seat_no === no; })[0];
+        if (!s) return;
+        askConfirm('踢出房间', '把「' + s.nickname + '」从 ' + no + ' 号位请出去？', function () { kickSeat(s); });
+      };
+    });
   }
 
   async function fillAi() {
@@ -475,6 +584,203 @@
     curCode = null; view = 'home'; roomRow = null; seats = [];
     render();
   }
+
+  /* ---------- 通用确认框 ---------- */
+  var cfCb = null;
+  function askConfirm(title, msg, onYes) {
+    $('cfTitle').textContent = title;
+    $('cfMsg').textContent = msg;
+    cfCb = onYes;
+    $('cfWrap').classList.add('show');
+  }
+  $('cfYes').onclick = function () {
+    var f = cfCb; cfCb = null; $('cfWrap').classList.remove('show');
+    if (f) f();
+  };
+  $('cfNo').onclick = function () { cfCb = null; $('cfWrap').classList.remove('show'); };
+
+  /* ---------- 踢人（房主，开局前） ---------- */
+  async function kickSeat(s) {
+    var r = await sb.from('seats').delete().eq('room_code', curCode).eq('seat_no', s.seat_no);
+    if (r.error) { toast('踢人失败：' + r.error.message); return; }
+    toast('已把 ' + s.nickname + ' 请出房间');
+    await refreshRoom(); renderRoom();
+  }
+
+  /* ---------- 天赋（不含技能系统） ----------
+     每打完一手 +1 天赋点，抽奖提升：五个牌型方向各自的出现权重 + 每手触发概率。
+     发牌时由房主的引擎按每个座位自己的参数判定并换牌。 */
+  var TALENT_KEY = 'pkr.online.talent.v1';
+  var TALENT_DEFS = [
+    { id: 'flush', name: '同花', desc: '两张手牌同花色', base: 23.53, cap: 6.82, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
+    { id: 'straight', name: '连张', desc: '两张手牌相邻（34 / 56 / 78）', base: 15.69, cap: 4.55, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
+    { id: 'sc', name: '同花连张', desc: '同花色且相邻', base: 3.92, cap: 1.14, inc: { diamond: .1, king: .2 } },
+    { id: 'pair', name: '对子', desc: '两张手牌同点数', base: 5.88, cap: 1.70, inc: { diamond: .1, king: .2 } },
+    { id: 'high', name: '大于 7', desc: '两张手牌都大于 7', base: 28.51, cap: 8.26, inc: { bronze: .1, silver: .2, gold: .3, diamond: .5, king: 1 } },
+    { id: 'trigger', name: '被动触发', desc: '每手判定一次的概率', base: 0, cap: 15, inc: { bronze: .1, silver: .2, gold: .3, diamond: .4, king: .5 } }
+  ];
+  var AIR_BASE = 22.47, TRIGGER_BASE = 5, TRIGGER_CAP = 20;
+  var PULL_TIERS = [{ t: 'bronze', p: 63.30 }, { t: 'silver', p: 23.90 }, { t: 'gold', p: 8.80 }, { t: 'diamond', p: 3.50 }, { t: 'king', p: 0.50 }];
+  var TIER_CN = { bronze: '青铜', silver: '白银', gold: '黄金', diamond: '钻石', king: '王者' };
+  var PULL_COST = 10, PULL10_COST = 90, PITY_MAX = 100;
+
+  function readTalent() {
+    var out = { pts: 0, spent: 0, pulls: 0, pity: 0, items: [], lastHand: 0 };
+    try {
+      var o = JSON.parse(localStorage.getItem(TALENT_KEY) || 'null') || {};
+      out.pts = Math.max(0, Math.floor(Number(o.pts) || 0));
+      out.spent = Math.max(0, Math.floor(Number(o.spent) || 0));
+      out.pulls = Math.max(0, Math.floor(Number(o.pulls) || 0));
+      out.pity = Math.max(0, Math.floor(Number(o.pity) || 0));
+      out.lastHand = Math.max(0, Math.floor(Number(o.lastHand) || 0));
+      out.items = (Array.isArray(o.items) ? o.items : []).filter(function (x) { return x && x.id; })
+        .map(function (x) { return { id: x.id, tier: x.tier }; });
+    } catch (e) { /* 读不出来就当全新 */ }
+    return out;
+  }
+  function writeTalent(o) { try { localStorage.setItem(TALENT_KEY, JSON.stringify(o)); } catch (e) {} }
+
+  function talentIncrements(items) {
+    var inc = {};
+    TALENT_DEFS.forEach(function (d) {
+      var s = 0;
+      (items || []).forEach(function (it) { if (it.id === d.id && d.inc[it.tier]) s += d.inc[it.tier]; });
+      inc[d.id] = Math.min(d.cap, Math.round(s * 100) / 100);
+    });
+    return inc;
+  }
+  function talentWeights(items) {
+    var inc = talentIncrements(items), w = {}, sumInc = 0;
+    TALENT_DEFS.forEach(function (d) {
+      if (d.id === 'trigger') return;
+      w[d.id] = Math.round((d.base + inc[d.id]) * 100) / 100;
+      sumInc += inc[d.id];
+    });
+    w.air = Math.max(0, Math.round((AIR_BASE - sumInc) * 100) / 100);
+    return w;
+  }
+  function talentTriggerProb(items) {
+    var inc = talentIncrements(items);
+    return Math.min(TRIGGER_CAP, TRIGGER_BASE + inc.trigger);
+  }
+  function talentFullMap(items) {
+    var inc = talentIncrements(items), map = {};
+    TALENT_DEFS.forEach(function (d) { map[d.id] = inc[d.id] >= d.cap - 1e-9; });
+    return map;
+  }
+  function pullCombos(items) {
+    var full = talentFullMap(items), out = [];
+    TALENT_DEFS.forEach(function (d) {
+      if (full[d.id]) return;
+      Object.keys(d.inc).forEach(function (t) { if (d.inc[t] > 0) out.push({ id: d.id, tier: t }); });
+    });
+    return out;
+  }
+  function rollTier(rng) {
+    var p = (typeof rng === 'function' ? rng() : rng) * 100, acc = 0;
+    for (var i = 0; i < PULL_TIERS.length; i++) { acc += PULL_TIERS[i].p; if (p < acc) return PULL_TIERS[i].t; }
+    return 'bronze';
+  }
+  function rollPull(o, rng) {
+    var r = rng || Math.random;
+    var combos = pullCombos(o.items);
+    o.pulls += 1; o.pity += 1;
+    if (!combos.length) return null;
+    var forcedKing = o.pity >= PITY_MAX && combos.some(function (c) { return c.tier === 'king'; });
+    var tier = forcedKing ? 'king' : rollTier(r);
+    var cand = combos.filter(function (c) { return c.tier === tier; });
+    if (!cand.length) {
+      var tiersLeft = [];
+      combos.forEach(function (c) { if (tiersLeft.indexOf(c.tier) < 0) tiersLeft.push(c.tier); });
+      var pool = PULL_TIERS.filter(function (t) { return tiersLeft.indexOf(t.t) >= 0; });
+      var total = 0;
+      pool.forEach(function (t) { total += t.p; });
+      var x = r() * total, acc = 0, t2 = pool[pool.length - 1].t;
+      for (var i = 0; i < pool.length; i++) { acc += pool[i].p; if (x < acc) { t2 = pool[i].t; break; } }
+      cand = combos.filter(function (c) { return c.tier === t2; });
+    }
+    if (!cand.length) cand = combos;
+    var pick = cand[Math.floor(r() * cand.length)];
+    if (pick.tier === 'king') o.pity = 0;
+    var item = { id: pick.id, tier: pick.tier };
+    o.items.push(item);
+    return item;
+  }
+  function doPull(n) {
+    var o = readTalent();
+    var bal = Math.max(0, o.pts - o.spent);
+    var cost = n >= 10 ? PULL10_COST : PULL_COST;
+    if (bal < cost) return { ok: false, msg: '天赋点不够，还差 ' + (cost - bal) + ' 点（每打完一手 +1 点）' };
+    if (!pullCombos(o.items).length) return { ok: false, msg: '六个方向都已经满了' };
+    var got = [];
+    for (var i = 0; i < n; i++) { var it = rollPull(o); if (!it) break; got.push(it); }
+    var realCost = got.length >= n ? cost : PULL_COST * got.length;
+    o.spent += realCost;
+    writeTalent(o);
+    return { ok: true, items: got, cost: realCost };
+  }
+
+  function renderTalent() {
+    var o = readTalent();
+    var bal = Math.max(0, o.pts - o.spent);
+    $('twPts').innerHTML = '天赋点 <b>' + bal + '</b>' + (o.pulls ? '　已抽 ' + o.pulls + ' 次' : '');
+    var inc = talentIncrements(o.items), full = talentFullMap(o.items);
+    var used = 0;
+    var html = '';
+    TALENT_DEFS.forEach(function (d) {
+      used += inc[d.id];
+      var show;
+      if (d.id === 'trigger') {
+        show = (TRIGGER_BASE + inc.trigger).toFixed(1) + '% <i>/ ' + TRIGGER_CAP + '%</i>';
+      } else {
+        show = (inc[d.id] > 0 ? '<b>+' + inc[d.id].toFixed(2) + '</b> ' : '') +
+          '<i>' + (d.base + inc[d.id]).toFixed(2) + '% / ' + (d.base + d.cap).toFixed(2) + '%</i>';
+      }
+      html += '<div class="tw-row' + (full[d.id] ? ' full' : '') + '">' +
+        '<span class="nm">' + d.name + '</span>' +
+        '<span class="ds">' + d.desc + '</span>' +
+        '<span class="vl">' + show + '</span></div>';
+    });
+    $('twList').innerHTML = html;
+  }
+
+  function showPull(res) {
+    if (!res.ok) { $('twOut').innerHTML = '<span style="color:#ff9d9d">' + res.msg + '</span>'; return; }
+    var parts = res.items.map(function (it) {
+      var d = TALENT_DEFS.filter(function (x) { return x.id === it.id; })[0];
+      var add = d ? d.inc[it.tier] : 0;
+      return '<span class="got">' + (TIER_CN[it.tier] || '') + ' ' + (d ? d.name : it.id) + '</span>' +
+        (add ? ' +' + add + '%' : '');
+    });
+    $('twOut').innerHTML = '抽到：' + parts.join('　') + '　<span style="color:#6f8b7c">（花 ' + res.cost + ' 点）</span>';
+    renderTalent();
+  }
+
+  window.Talent = {
+    // 给房主引擎用的参数：每手触发概率 + 五个方向的权重
+    params: function () {
+      var o = readTalent();
+      return { p: talentTriggerProb(o.items), w: talentWeights(o.items) };
+    },
+    nameOf: function (id) {
+      var d = TALENT_DEFS.filter(function (x) { return x.id === id; })[0];
+      return d ? d.name : id;
+    },
+    // 每打完一手 +1 点，同一手只加一次
+    countHand: function (handNo) {
+      var o = readTalent();
+      if (!(handNo > o.lastHand)) return;
+      o.lastHand = handNo;
+      o.pts += 1;
+      writeTalent(o);
+    },
+    open: function () { renderTalent(); $('twOut').innerHTML = ''; $('twWrap').classList.add('show'); }
+  };
+
+  $('btnTalent').onclick = function () { window.Talent.open(); };
+  $('twClose').onclick = function () { $('twWrap').classList.remove('show'); };
+  $('twPull1').onclick = function () { showPull(doPull(1)); };
+  $('twPull10').onclick = function () { showPull(doPull(10)); };
 
   /* ---------- 昵称 ---------- */
   $('nickBtn').onclick = async function () {
@@ -535,7 +841,8 @@
     },
     refreshAndRenderRoom: function () {
       refreshRoom().then(function () { view = 'room'; renderRoom(); });
-    }
+    },
+    leaveRoom: leaveRoom
   };
 
   /* ---------- 启动 ---------- */
@@ -567,6 +874,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=13"></script>
+<script src="table.js?v=14"></script>
 </body>
 </html>
