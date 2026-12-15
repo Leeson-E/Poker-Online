@@ -561,7 +561,6 @@ body.pk-full main > .card {
   background: rgba(236, 199, 119, .14);
   border: 1px solid rgba(236, 199, 119, .42);
   color: #ffd97a;
-  animation: pkchip .28s ease-out both;
 }
 .pk-chip.dim{
   background: rgba(255, 255, 255, .05);
@@ -578,9 +577,7 @@ body.pk-full main > .card {
 }
 .pk-seat .pcard.best{ transform: scale(1.26); }
 .pk-seat.bestwin .nm{ color: #ffd97a; }
-.pk-mycards.bestwin .pcard{
-  box-shadow: 0 0 0 2px #ffd76a, 0 0 24px rgba(255, 186, 60, .9), 0 6px 16px rgba(0, 0, 0, .55);
-}
+/* 自己的手牌不再整块发光：只让真正进了最大五张的那张亮（.pcard.best 自己那套） */
 @media (max-height: 420px){
   .pk-chips{ top: 29%; }
   .pk-chip{ font-size: 9px; padding: 1px 8px; }
