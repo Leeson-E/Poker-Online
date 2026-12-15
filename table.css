@@ -548,3 +548,40 @@ body.pk-full main > .card {
 /* 补筹码弹窗里的说明排版 */
 .pk-ms .hi { color: #ecc777; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pk-ms .warn { color: #ff9d9d; }
+/* ================= v0.12 逐次发牌进度 + 最大组合高亮 ================= */
+.pk-chips{
+  position: absolute; left: 50%; top: 30.5%;
+  transform: translateX(-50%);
+  display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+  max-width: 94%; z-index: 8; pointer-events: none;
+}
+.pk-chip{
+  padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 10px; letter-spacing: .02em; font-variant-numeric: tabular-nums;
+  background: rgba(236, 199, 119, .14);
+  border: 1px solid rgba(236, 199, 119, .42);
+  color: #ffd97a;
+  animation: pkchip .28s ease-out both;
+}
+.pk-chip.dim{
+  background: rgba(255, 255, 255, .05);
+  border-color: rgba(255, 255, 255, .14);
+  color: #9bb3a6;
+}
+@keyframes pkchip{ from{ opacity:0; transform: translateY(4px) scale(.96) } to{ opacity:1; transform:none } }
+
+/* 最大组合的牌放大 + 金光（公共牌、座位手牌、自己的手牌都走这套） */
+.pk-stage .pk-board .pcard.best,
+.pcard.best{
+  transform: scale(1.2); z-index: 9;
+  box-shadow: 0 0 0 2px #ffd76a, 0 0 26px rgba(255, 186, 60, 1), 0 8px 18px rgba(0, 0, 0, .6);
+}
+.pk-seat .pcard.best{ transform: scale(1.26); }
+.pk-seat.bestwin .nm{ color: #ffd97a; }
+.pk-mycards.bestwin .pcard{
+  box-shadow: 0 0 0 2px #ffd76a, 0 0 24px rgba(255, 186, 60, .9), 0 6px 16px rgba(0, 0, 0, .55);
+}
+@media (max-height: 420px){
+  .pk-chips{ top: 29%; }
+  .pk-chip{ font-size: 9px; padding: 1px 8px; }
+}
