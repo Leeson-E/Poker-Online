@@ -1342,7 +1342,7 @@
     } else if (snap.result && snap.result.safe) {
       chestIco = '<span class="pk-chest done" title="宝箱已开出">🎁</span>';
     }
-    var potHtml = '<div class="pk-pot"><span class="lbl">底池</span>' + chestIco + '<span class="val">' + money(snap.pot) + '</span></div>';
+    var potHtml = '<div class="pk-pot"><span class="lbl">底池</span><span class="val">' + money(snap.pot) + '</span>' + chestIco + '</div>';
     if (snap.pots && snap.pots.length > 1) {
       potHtml += '<div class="pk-sidepots">' + snap.pots.map(function (p) {
         return '<span class="pk-sidepot"><b>' + esc(p.label) + '</b> ' + money(p.amount) + '</span>';
@@ -1361,7 +1361,8 @@
 
     // ---- 操作区 / 底栏 ----
     var legal = snap.legal;
-    var actHtml = '';
+    var mainHtml = '';
+    var betHtml = '';
     var noteHtml = '';
     var paraHtml = myCardsHtml(snap);
     var myS = (me >= 0 && snap.seats[me]) ? snap.seats[me] : null;
@@ -1405,22 +1406,25 @@
           : ((legal.currentBet > 0 ? '加注到 ' : '下注 ') + money(rv)))
         : '加注';
       var step = Math.max(1, Math.min(10, Math.round((hi - lo) / 40) || 5));
-      var row = [];
-      row.push('<button class="fold" id="pkFold">弃牌</button>');
-      row.push('<button class="primary" id="pkCheck"' + (legal.canCheck ? '' : ' disabled') + '>过牌</button>');
-      row.push('<button class="primary" id="pkCall"' + (legal.canCall ? '' : ' disabled') + '>跟注' +
+      var mainRow = [];
+      mainRow.push('<button class="fold" id="pkFold">弃牌</button>');
+      mainRow.push('<button class="primary" id="pkCheck"' + (legal.canCheck ? '' : ' disabled') + '>过牌</button>');
+      mainRow.push('<button class="primary" id="pkCall"' + (legal.canCall ? '' : ' disabled') + '>跟注' +
         (legal.canCall ? ' ' + money(needCall) : '') + '</button>');
-      row.push('<button id="pkAllin"' + (canR ? '' : ' disabled') + '>全下</button>');
-      row.push('<button class="primary" id="pkRaise"' + (canR ? '' : ' disabled') + '>' + raiseLabel + '</button>');
-      row.push('<button class="q" data-frac="0.5"' + (canR ? '' : ' disabled') + '>½池</button>');
-      row.push('<button class="q" data-frac="0.75"' + (canR ? '' : ' disabled') + '>¾池</button>');
-      row.push('<button class="q" data-frac="1"' + (canR ? '' : ' disabled') + '>1池</button>');
-      row.push('<button class="q" data-frac="1.5"' + (canR ? '' : ' disabled') + '>超池</button>');
-      row.push('<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step +
-        '" value="' + rv + '"' + (canR ? '' : ' disabled') + '>');
-      row.push('<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '"' +
-        (canR ? '' : ' disabled') + '>');
-      actHtml = row.join('');
+      mainRow.push('<button id="pkAllin"' + (canR ? '' : ' disabled') + '>全下</button>');
+      mainRow.push('<button class="primary" id="pkRaise"' + (canR ? '' : ' disabled') + '>' + raiseLabel + '</button>');
+      mainHtml = mainRow.join('');
+      // 第二行：池快捷 + 拉条 + 自定义金额；只能全下（无加注区间）时不显示
+      if (canR && hi > lo) {
+        var betRow = [];
+        betRow.push('<button class="q" data-frac="0.5">½池</button>');
+        betRow.push('<button class="q" data-frac="0.75">¾池</button>');
+        betRow.push('<button class="q" data-frac="1">1池</button>');
+        betRow.push('<button class="q" data-frac="1.5">超池</button>');
+        betRow.push('<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + rv + '">');
+        betRow.push('<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '">');
+        betHtml = betRow.join('');
+      }
       // 底池 / 需跟注已在桌面和按钮上显示，这里只留一句最简提示，别把底栏撑宽
       noteHtml = '轮到你了';
     } else {
@@ -1507,11 +1511,12 @@
       '</aside>' +
       '</div>' +
       '<div class="pk-bar">' +
+      '<div class="pk-bar-row1">' +
       '<div class="pk-bar-l">' + barLeft + '</div>' +
       '<div class="pk-bar-c">' + noteHtml + '</div>' +
-      '<div class="pk-bar-r">' +
-      (actHtml ? '<div class="pk-acts pk-actrow">' + actHtml + '</div>' : '') +
+      (mainHtml ? '<div class="pk-acts pk-mainacts">' + mainHtml + '</div>' : '') +
       '</div>' +
+      (betHtml ? '<div class="pk-betrow">' + betHtml + '</div>' : '') +
       '</div>' +
       runModalHtml(snap) +
       topupModal +
@@ -1603,7 +1608,7 @@
         refillMe().then(function () { if (T.snap) render(); });
       };
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.pk-actrow .q'), function (btn) {
+    Array.prototype.forEach.call(document.querySelectorAll('.pk-betrow .q'), function (btn) {
       btn.onclick = function () {
         if (!legal || !legal.canRaise) return;
         var frac = Number(btn.getAttribute('data-frac'));
