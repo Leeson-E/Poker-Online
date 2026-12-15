@@ -21,6 +21,9 @@
     /* v0.11 新增 */
     skipSeats: {},        // 主动离桌、但从牌局里还没摘掉的座位
     topupHand: -1,        // 已经处理过补筹码弹窗的手数，避免每帧重复弹
+    autoTopupHand: -1,    // 已自动补过的手数（桌面 1~1999 时局间自动补满）
+    autoFailHand: -1,     // 自动补注失败（仓库不足）的手数，用于提示
+    pendingTopup: {},     // 房主侧：筹码为 0、正在等本人确认补注的座位号 → {name,since}
     clockTick: null,
     topping: false,
     /* v0.12 新增 */
@@ -178,6 +181,9 @@
     T.timeouts = {};
     T.kickSeats = {};
     T.topupHand = -1;
+    T.autoTopupHand = -1;
+    T.autoFailHand = -1;
+    T.pendingTopup = {};
     T.table.log('牌局开始', 'hand');
 
     T.active = true; T.running = true;
@@ -208,8 +214,8 @@
             await hostStop();
             break;
           }
-          // 每局开始前：谁桌面筹码不到 2,000，先等他补满再发牌（不补就一直等，最多 9 秒）
-          await waitTopups(9000);
+          // 每局开始前：1~1999 自动从仓库补满（短等广播）；0 筹码弹窗等本人确认，桌面显示“补注中”
+          await waitBeforeHand();
           if (!T.running) break;
           t.startHand();
           // 已经主动离桌的人，这一手直接算弃牌，不再占行动位
@@ -545,6 +551,8 @@
     T.bust = false;
     if (T.role === 'host' && T.table && T.myIdx >= 0 && T.table.seats[T.myIdx]) {
       T.table.seats[T.myIdx].chips += added;
+      delete T.skipSeats[T.mySeatNo];
+      delete T.pendingTopup[T.mySeatNo];
       T.table.log('你从线上仓库补入 ' + added + ' 筹码', 'muted');
       pushAll();
     } else if (T.pub) {
@@ -559,30 +567,65 @@
     var amt = Math.max(0, Math.min(2000, Number(p.amount) || 0));
     if (!amt) return;
     T.table.seats[ti].chips += amt;
+    delete T.skipSeats[p.seatNo];
+    delete T.pendingTopup[p.seatNo];
     T.table.log(T.table.seats[ti].name + ' 从线上仓库补入 ' + amt + ' 筹码', 'muted');
     pushAll();
   }
 
-  /* ---------- 每局开始前：等筹码不足 2,000 的人补满 ---------- */
-  function poorSeats() {
+  /* ---------- 每局开始前：1~1999 自动补满；0 筹码等本人弹窗确认 ---------- */
+  function zeroSeats() {
     var out = [];
     var t = T.table;
     if (!t) return out;
     for (var i = 0; i < t.seats.length; i++) {
       if (!t.seats[i].isHuman) continue;
       if (T.skipSeats[T.map[i]]) continue;
-      if (t.seats[i].chips < BUYIN) out.push(i);
+      if (t.seats[i].chips <= 0) out.push(i);
     }
     return out;
   }
 
-  async function waitTopups(ms) {
-    if (!poorSeats().length) return;
+  function poorAutoSeats() {
+    var out = [];
+    var t = T.table;
+    if (!t) return out;
+    for (var i = 0; i < t.seats.length; i++) {
+      if (!t.seats[i].isHuman) continue;
+      if (T.skipSeats[T.map[i]]) continue;
+      if (t.seats[i].chips > 0 && t.seats[i].chips < BUYIN) out.push(i);
+    }
+    return out;
+  }
+
+  async function waitBeforeHand() {
+    var t = T.table;
+    if (!t) return;
     var t0 = Date.now();
-    while (T.running && Date.now() - t0 < ms) {
-      pushAll();                        // 让客户端保持/弹出补筹码窗口
-      await sleep(300);
-      if (!poorSeats().length) return;
+    var autoDeadline = t0 + 4000;   // 1~1999 的自动补注：最多等 4 秒广播，不阻塞开局
+    var zeroDeadline = t0 + 60000;  // 0 筹码：等本人点「补注/离桌」，最长 60 秒，超时先跳过这一手
+    while (T.running) {
+      var z = zeroSeats();
+      var a = poorAutoSeats();
+      z.forEach(function (ti) {
+        var no = T.map[ti];
+        if (!T.pendingTopup[no]) { T.pendingTopup[no] = { name: t.seats[ti].name, since: Date.now() }; }
+      });
+      Object.keys(T.pendingTopup).forEach(function (no) {
+        var ti = T.map.indexOf(Number(no));
+        if (ti < 0 || t.seats[ti].chips > 0 || T.skipSeats[Number(no)]) { delete T.pendingTopup[no]; }
+      });
+      pushAll();
+      var now = Date.now();
+      if (!z.length && (!a.length || now >= autoDeadline)) break;
+      if (z.length && now >= zeroDeadline) {
+        // 超时仍未确认：这一手先跳过（不删座位），弹窗保留；补注后下一手正常上桌
+        z.forEach(function (ti) { T.skipSeats[T.map[ti]] = true; });
+        Object.keys(T.pendingTopup).forEach(function (no) { delete T.pendingTopup[no]; });
+        pushAll();
+        break;
+      }
+      await sleep(400);
     }
   }
 
@@ -616,7 +659,8 @@
       var ti = T.map.indexOf(p.seatNo);
       var nm = (ti >= 0 && T.table.seats[ti]) ? T.table.seats[ti].name : ('座位' + p.seatNo);
       T.table.log(nm + ' 离开房间，本手自动弃牌', 'muted');
-      if (ti >= 0) foldSeatNow(ti);       // 对局中离桌：立刻弃牌，别让别人的牌局等着
+      // 手牌已结束（局间补注弹窗时点的离桌）就别再驱动引擎结算，applySkips 会在开局时处理
+      if (ti >= 0 && T.table.hand && !T.table.hand.ended) foldSeatNow(ti);
     }
     pushAll();
   }
@@ -901,6 +945,11 @@
         allInCount: (h.ss || []).filter(function (s) { return s.allIn; }).length
       };
     }
+    // 宝箱：发牌时掉落（未开出）+ 房主侧正在等补注的座位
+    snap.chest = (h && h.safe) ? { prize: h.safe.prize, awarded: !!h.safe.awarded } : null;
+    snap.topupPending = Object.keys(T.pendingTopup || {}).map(function (no) {
+      return { seat: Number(no), name: (T.pendingTopup[no] && T.pendingTopup[no].name) || ('座位' + no) };
+    });
     // 发多次：正在播第几条线（0 起）、已经亮出几张公共牌；没在播时为 -1
     snap.runView = (typeof T.runView === 'number') ? T.runView : -1;
     snap.runStage = (typeof T.runStage === 'number') ? T.runStage : -1;
@@ -1184,11 +1233,14 @@
 
     // ---- 座位 ----
     var seatsHtml = '';
+    var pendingMap = {};
+    (snap.topupPending || []).forEach(function (p) { pendingMap[p.seat] = true; });
     for (var i = 0; i < snap.seats.length; i++) {
       var s = snap.seats[i];
       var pos = seatPos(i, n, me);
+      var isPending = !!pendingMap[snap.map[i]];
       var cls = 'pk-seat' + (i === me ? ' me' : '') + (snap.toAct === i && !snap.ended ? ' act' : '') +
-        (s.folded ? ' fold' : '') + (s.allIn ? ' allin' : '');
+        (s.folded ? ' fold' : '') + (s.allIn ? ' allin' : '') + (isPending ? ' pending' : '');
 
       var showCards = (s.cards && s.cards.length) ? (i === me || snap.showdown) : false;
       var cardsHtml = '';
@@ -1205,7 +1257,9 @@
 
       // 动作标签 / 胜率
       var tagCls = 'pk-tag', tagTxt = '&nbsp;';
-      if (s.folded) {
+      if (isPending) {
+        tagCls = 'pk-tag wait'; tagTxt = '补注中';
+      } else if (s.folded) {
         tagCls = 'pk-tag fold'; tagTxt = '弃牌';
       } else if (s.allIn) {
         tagCls = 'pk-tag allin'; tagTxt = '全下';
@@ -1265,27 +1319,34 @@
         .filter(Boolean).join('、');
       chipList.push({ t: '牌型最大：' + bestText + (bn ? '　' + bn : ''), c: 'gold' });
     }
+    // 宝箱结算（图标在底池旁，这里放中奖明细）
+    if (snap.result && snap.result.safe) {
+      var sf0 = snap.result.safe;
+      var who0 = sf0.split
+        ? (sf0.parts || []).map(function (p) { return esc(p.name) + ' ' + money(p.prize); }).join('、')
+        : esc(sf0.name) + ' 独得 ' + money(sf0.prize);
+      chipList.push({ t: '🎁 宝箱 ' + who0 + (sf0.reason ? '（' + esc(sf0.reason) + '）' : ''), c: 'gold' });
+    }
+    // 有人筹码为 0、正在等他确认补注
+    if (snap.topupPending && snap.topupPending.length) {
+      chipList.push({ t: snap.topupPending.map(function (p) { return esc(p.name); }).join('、') + ' 补注中…', c: 'wait' });
+    }
     var chipHtml = chipList.length ? '<div class="pk-chips">' + chipList.map(function (x) {
       return '<span class="pk-chip ' + x.c + '">' + esc(x.t) + '</span>';
     }).join('') + '</div>' : '';
 
-    // ---- 底池 ----
-    var potHtml = '<div class="pk-pot"><span class="lbl">底池</span><span class="val">' + money(snap.pot) + '</span></div>';
+    // ---- 底池（宝箱图标紧贴底池数字） ----
+    var chestIco = '';
+    if (snap.chest && !snap.chest.awarded) {
+      chestIco = '<span class="pk-chest" title="本局掉落宝箱，赢家独得">🎁</span>';
+    } else if (snap.result && snap.result.safe) {
+      chestIco = '<span class="pk-chest done" title="宝箱已开出">🎁</span>';
+    }
+    var potHtml = '<div class="pk-pot"><span class="lbl">底池</span>' + chestIco + '<span class="val">' + money(snap.pot) + '</span></div>';
     if (snap.pots && snap.pots.length > 1) {
       potHtml += '<div class="pk-sidepots">' + snap.pots.map(function (p) {
         return '<span class="pk-sidepot"><b>' + esc(p.label) + '</b> ' + money(p.amount) + '</span>';
       }).join('') + '</div>';
-    }
-
-    // ---- 宝箱 ----
-    var safeHtml = '';
-    if (snap.result && snap.result.safe) {
-      var sf = snap.result.safe;
-      var who = sf.split
-        ? (sf.parts || []).map(function (p) { return esc(p.name) + ' ' + money(p.prize); }).join('、')
-        : esc(sf.name) + ' 独得 ' + money(sf.prize);
-      safeHtml = '<div class="pk-safe show"><span class="ico">🎁</span>' +
-        '<span class="tx">宝箱 ' + who + (sf.reason ? '（' + esc(sf.reason) + '）' : '') + '</span></div>';
     }
 
     // ---- 结算横幅 ----
@@ -1300,11 +1361,20 @@
 
     // ---- 操作区 / 底栏 ----
     var legal = snap.legal;
-    var btnHtml = '';
-    var raiseHtml = '';
+    var actHtml = '';
     var noteHtml = '';
     var paraHtml = myCardsHtml(snap);
     var myS = (me >= 0 && snap.seats[me]) ? snap.seats[me] : null;
+
+    // 局间自动补注：桌面还有筹码但不足 2,000（1~1999），从仓库自动补满；0 筹码走弹窗
+    if (snap.ended && myS && myS.chips > 0 && myS.chips < BUYIN && T.autoTopupHand !== snap.handNo) {
+      T.autoTopupHand = snap.handNo;
+      T.autoFailHand = -1;
+      refillMe().then(function (added) {
+        if (!added) T.autoFailHand = snap.handNo;
+        if (T.snap) render();
+      });
+    }
 
     if (snap.ended) {
       noteHtml = '本手结束，下一手马上开始…';
@@ -1321,26 +1391,38 @@
     } else if (snap.awaitRun) {
       noteHtml = '全体全下·正在协商发牌次数…';
     } else if (legal && snap.toAct === me) {
-      var can = [];
-      can.push('<button class="fold" id="pkFold">弃牌</button>');
-      can.push('<button class="primary" id="pkCheck"' + (legal.canCheck ? '' : ' disabled') + '>过牌</button>');
-      var needCall = 0;
-      if (legal.canCall) needCall = Math.min(legal.toCall, myS ? myS.chips : 0);
-      can.push('<button class="primary" id="pkCall"' + (legal.canCall ? '' : ' disabled') + '>跟注' +
+      var needCall = legal.canCall ? Math.min(legal.toCall, myS ? myS.chips : 0) : 0;
+      var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
+      var canR = !!legal.canRaise;
+      // 同一行动回合内保留滑块/输入框数值，避免状态推送重渲染时清掉正在输入的数字
+      var turnKey = snap.handNo + '|' + snap.street + '|' + (snap.actions ? snap.actions.length : 0) + '|' + lo + '|' + hi;
+      if (T.raiseKey !== turnKey) { T.raiseKey = turnKey; T.raiseVal = lo; }
+      var rv = Number(T.raiseVal);
+      if (!isFinite(rv)) rv = lo;
+      rv = Math.max(lo, Math.min(hi, rv));
+      var raiseLabel = canR
+        ? (rv >= hi ? ('全下 ' + money(rv))
+          : ((legal.currentBet > 0 ? '加注到 ' : '下注 ') + money(rv)))
+        : '加注';
+      var step = Math.max(1, Math.min(10, Math.round((hi - lo) / 40) || 5));
+      var row = [];
+      row.push('<button class="fold" id="pkFold">弃牌</button>');
+      row.push('<button class="primary" id="pkCheck"' + (legal.canCheck ? '' : ' disabled') + '>过牌</button>');
+      row.push('<button class="primary" id="pkCall"' + (legal.canCall ? '' : ' disabled') + '>跟注' +
         (legal.canCall ? ' ' + money(needCall) : '') + '</button>');
-      can.push('<button id="pkAllin"' + (legal.canRaise ? '' : ' disabled') + '>全下</button>');
-      can.push('<button class="primary" id="pkRaise"' + (legal.canRaise ? '' : ' disabled') + '>' +
-        (legal.canRaise ? ('加注到 ' + money(legal.minRaiseTo)) : '加注') + '</button>');
-      btnHtml = can.join('');
+      row.push('<button id="pkAllin"' + (canR ? '' : ' disabled') + '>全下</button>');
+      row.push('<button class="primary" id="pkRaise"' + (canR ? '' : ' disabled') + '>' + raiseLabel + '</button>');
+      row.push('<button class="q" data-frac="0.5"' + (canR ? '' : ' disabled') + '>½池</button>');
+      row.push('<button class="q" data-frac="0.75"' + (canR ? '' : ' disabled') + '>¾池</button>');
+      row.push('<button class="q" data-frac="1"' + (canR ? '' : ' disabled') + '>1池</button>');
+      row.push('<button class="q" data-frac="1.5"' + (canR ? '' : ' disabled') + '>超池</button>');
+      row.push('<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step +
+        '" value="' + rv + '"' + (canR ? '' : ' disabled') + '>');
+      row.push('<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '"' +
+        (canR ? '' : ' disabled') + '>');
+      actHtml = row.join('');
       // 底池 / 需跟注已在桌面和按钮上显示，这里只留一句最简提示，别把底栏撑宽
       noteHtml = '轮到你了';
-      var lo = legal.minRaiseTo, hi = legal.maxRaiseTo;
-      raiseHtml = ((legal.canRaise && hi > lo) ? '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" value="' + lo + '" step="10">' +
-        '<span class="val" id="pkVal">' + money(lo) + '</span>' : '') +
-        '<button class="q" data-frac="0.5"' + (legal.canRaise ? '' : ' disabled') + '>½池</button>' +
-        '<button class="q" data-frac="0.75"' + (legal.canRaise ? '' : ' disabled') + '>¾池</button>' +
-        '<button class="q" data-frac="1"' + (legal.canRaise ? '' : ' disabled') + '>1池</button>' +
-        '<button class="q" data-frac="1.5"' + (legal.canRaise ? '' : ' disabled') + '>超池</button>';
     } else {
       var who = (snap.toAct >= 0 && snap.seats[snap.toAct]) ? snap.seats[snap.toAct].name : '';
       noteHtml = (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…');
@@ -1357,12 +1439,16 @@
         (eqTxt && !myS.folded ? '<div class="nl eq">' + eqTxt + '</div>' : '');
     }
 
-    // ---- 每局开始前：桌面筹码不到 2,000 就弹窗，补满继续 / 不补离桌 ----
+    // ---- 每局开始前：筹码为 0 才弹窗，补满继续 / 不补离桌；1~1999 已自动补 ----
     // 「离开房间」确认框优先，别两个弹窗叠在一起
     var topupModal = '';
-    if (!T.confirmLeave && snap.ended && myS && myS.chips < BUYIN && T.topupHand !== snap.handNo) {
+    if (!T.confirmLeave && snap.ended && myS && myS.chips <= 0 && T.topupHand !== snap.handNo) {
       topupModal = topupModalHtml(myS);
-      noteHtml = '桌面筹码不到 ' + money(BUYIN) + '：补满继续打，或者离桌';
+      noteHtml = '筹码已输光：补注后继续，不补则离桌';
+    } else if (!T.confirmLeave && snap.ended && myS && myS.chips > 0 && myS.chips < BUYIN) {
+      noteHtml = (T.autoFailHand === snap.handNo)
+        ? '仓库余额不足，未能补满；每天签到可领筹码'
+        : '正在从线上仓库自动补满到 ' + money(BUYIN) + '…';
     }
 
     // ---- 结算明细 ----
@@ -1400,7 +1486,6 @@
       (isHost ? '<button class="ghost" id="pkStop">结束牌局</button>'
         : '<button class="ghost" id="pkLeave">离开房间</button>') +
       '</div>' +
-      safeHtml +
       '<div class="pk-stage' + (snap.seats.length === 2 ? ' n2' : '') + '">' +
       '<div class="pk-felt"></div>' +
       potHtml +
@@ -1425,8 +1510,7 @@
       '<div class="pk-bar-l">' + barLeft + '</div>' +
       '<div class="pk-bar-c">' + noteHtml + '</div>' +
       '<div class="pk-bar-r">' +
-      (btnHtml ? '<div class="pk-acts">' + btnHtml + '</div>' : '') +
-      (raiseHtml ? '<div class="pk-raise">' + raiseHtml + '</div>' : '') +
+      (actHtml ? '<div class="pk-acts pk-actrow">' + actHtml + '</div>' : '') +
       '</div>' +
       '</div>' +
       runModalHtml(snap) +
@@ -1460,36 +1544,76 @@
     var cl = $('pkCall'); if (cl) cl.onclick = function () { doAction({ type: 'call' }); };
     var ra = $('pkRaise');
     var rg = $('pkRange');
+    var am = $('pkAmt');
+    function clampRaise(v) {
+      v = Math.round(Number(v));
+      if (!isFinite(v)) v = legal ? legal.minRaiseTo : 0;
+      if (legal) v = Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, v));
+      return v;
+    }
+    function syncRaiseLabel(v) {
+      if (!ra || !legal) return;
+      v = Number(v);
+      ra.textContent = (v >= legal.maxRaiseTo) ? ('全下 ' + money(v))
+        : ((legal.currentBet > 0 ? '加注到 ' : '下注 ') + money(v));
+    }
     if (rg) {
       rg.oninput = function () {
-        var v = $('pkVal'); if (v) v.textContent = money(rg.value);
-        if (ra && legal) {
-          var val = Number(rg.value);
-          ra.textContent = (val >= legal.maxRaiseTo) ? ('全下 ' + money(val))
-            : ((legal.currentBet > 0 ? '加注到 ' : '下注 ') + money(val));
-        }
+        var v = clampRaise(rg.value);
+        T.raiseVal = v;
+        if (am) am.value = v;
+        syncRaiseLabel(v);
       };
-      if (ra) ra.onclick = function () { doAction({ type: 'raise', amount: Number(rg.value) }); };
     }
+    if (am) {
+      am.oninput = function () {
+        // 打字过程中不回写输入框，避免打断输入；只同步滑块位置和按钮文案
+        var v = Math.round(Number(am.value));
+        if (!isFinite(v)) return;
+        T.raiseVal = v;
+        if (rg) rg.value = Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, v));
+        syncRaiseLabel(Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, v)));
+      };
+      am.onchange = function () {
+        var v = clampRaise(am.value);
+        T.raiseVal = v;
+        am.value = v;
+        if (rg) rg.value = v;
+        syncRaiseLabel(v);
+      };
+      am.onkeydown = function (e) {
+        if (e.key === 'Enter') { am.blur(); }
+      };
+    }
+    if (ra) ra.onclick = function () {
+      var v = clampRaise(am ? am.value : (rg ? rg.value : legal.minRaiseTo));
+      T.raiseVal = v;
+      if (v >= legal.maxRaiseTo) doAction({ type: 'allin' });
+      else doAction({ type: 'raise', amount: v });
+    };
     var al = $('pkAllin'); if (al) al.onclick = function () { doAction({ type: 'allin' }); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-topup]'), function (b) {
       b.onclick = function () {
         var yes = b.getAttribute('data-topup') === '1';
         T.topupHand = snap.handNo;
+        T.autoTopupHand = snap.handNo;
         if (!yes) { leaveTable(); return; }
         b.disabled = true;
         b.textContent = '正在补…';
         refillMe().then(function () { if (T.snap) render(); });
       };
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.pk-raise .q'), function (btn) {
+    Array.prototype.forEach.call(document.querySelectorAll('.pk-actrow .q'), function (btn) {
       btn.onclick = function () {
-        if (!legal) return;
+        if (!legal || !legal.canRaise) return;
         var frac = Number(btn.getAttribute('data-frac'));
         var base = Number(legal.currentBet || 0);
         var target = Math.round(base + frac * (snap.pot || 0));
         target = Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, target));
-        if (rg) { rg.value = target; rg.oninput(); }
+        T.raiseVal = target;
+        if (rg) rg.value = target;
+        if (am) am.value = target;
+        syncRaiseLabel(target);
       };
     });
 
@@ -1584,7 +1708,7 @@
     var btns = (can > 0 ? '<button class="primary" data-topup="1">补到 ' + money(BUYIN) + '</button>' : '') +
       '<button data-topup="0">不补，离桌</button>';
     return '<div class="pk-modal"><div class="pk-mbox">' +
-      '<div class="pk-mt">桌面筹码不到 ' + money(BUYIN) + '</div>' +
+      '<div class="pk-mt">筹码已输光，补注后继续</div>' +
       '<div class="pk-ms">' + sub + '</div>' +
       '<div class="pk-mb">' + btns + '</div>' +
       '</div></div>';
