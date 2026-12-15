@@ -1414,25 +1414,50 @@
       mainRow.push('<button id="pkAllin"' + (canR ? '' : ' disabled') + '>全下</button>');
       mainRow.push('<button class="primary" id="pkRaise"' + (canR ? '' : ' disabled') + '>' + raiseLabel + '</button>');
       mainHtml = mainRow.join('');
-      // 第二行：池快捷 + 拉条 + 自定义金额；只能全下（无加注区间）时不显示
-      if (canR && hi > lo) {
-        // 第一行：四个池快捷；第二行：拉条 + 自定义金额
-        var presetRow =
-          '<button class="q" data-frac="0.5">½池</button>' +
-          '<button class="q" data-frac="0.75">¾池</button>' +
-          '<button class="q" data-frac="1">1池</button>' +
-          '<button class="q" data-frac="1.5">超池</button>';
-        var sliderRow =
-          '<input type="range" id="pkRange" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + rv + '">' +
-          '<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + rv + '">';
-        betHtml = '<div class="pk-bet-presets">' + presetRow + '</div>' +
-          '<div class="pk-bet-slider">' + sliderRow + '</div>';
-      }
+      // 下注块常驻：可加注时可用；只能全下/无加注区间时整体禁用置灰（不消失，对齐单机版）
+      var betOn = canR && hi > lo;
+      var bMin = lo, bMax = hi > lo ? hi : lo + 1, bVal = rv;
+      var bDis = betOn ? '' : ' disabled';
+      var presetRow =
+        '<button class="q" data-frac="0.5"' + bDis + '>½池</button>' +
+        '<button class="q" data-frac="0.75"' + bDis + '>¾池</button>' +
+        '<button class="q" data-frac="1"' + bDis + '>1池</button>' +
+        '<button class="q" data-frac="1.5"' + bDis + '>超池</button>';
+      var sliderRow =
+        '<input type="range" id="pkRange" min="' + bMin + '" max="' + bMax + '" step="' + step + '" value="' + bVal + '"' + bDis + '>' +
+        '<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + bVal + '"' + bDis + '>';
+      // 与单机版一致：上面拉条+自定义金额，下面四个池快捷
+      betHtml = '<div class="pk-bet-slider">' + sliderRow + '</div>' +
+        '<div class="pk-bet-presets">' + presetRow + '</div>';
       // 底池 / 需跟注已在桌面和按钮上显示，这里只留一句最简提示，别把底栏撑宽
       noteHtml = '轮到你了';
     } else {
       var who = (snap.toAct >= 0 && snap.seats[snap.toAct]) ? snap.seats[snap.toAct].name : '';
       noteHtml = (who ? '等待 ' + esc(who) + ' 行动…' : '等待中…');
+    }
+
+    // 非自己行动回合 / 观战 / 局间：五个主按钮与下注块固定占位但禁用，避免底栏跳动、控件消失
+    if (!mainHtml) {
+      mainHtml =
+        '<button class="fold" id="pkFold" disabled>弃牌</button>' +
+        '<button class="primary" id="pkCheck" disabled>过牌</button>' +
+        '<button class="primary" id="pkCall" disabled>跟注</button>' +
+        '<button id="pkAllin" disabled>全下</button>' +
+        '<button class="primary" id="pkRaise" disabled>加注</button>';
+    }
+    if (!betHtml) {
+      var dMin = (typeof lo === 'number' && isFinite(lo)) ? lo : 0;
+      var dMax = (typeof hi === 'number' && isFinite(hi) && hi > dMin) ? hi : dMin + 1;
+      var dVal = (typeof rv === 'number' && isFinite(rv)) ? rv : dMin;
+      betHtml =
+        '<div class="pk-bet-slider">' +
+        '<input type="range" id="pkRange" min="' + dMin + '" max="' + dMax + '" step="1" value="' + dVal + '" disabled>' +
+        '<input type="text" class="amt" id="pkAmt" inputmode="numeric" value="' + dVal + '" disabled></div>' +
+        '<div class="pk-bet-presets">' +
+        '<button class="q" data-frac="0.5" disabled>½池</button>' +
+        '<button class="q" data-frac="0.75" disabled>¾池</button>' +
+        '<button class="q" data-frac="1" disabled>1池</button>' +
+        '<button class="q" data-frac="1.5" disabled>超池</button></div>';
     }
 
     // 底栏左侧：我的名字 / 筹码 / 手牌 / 胜率
@@ -1513,13 +1538,13 @@
       resHtml +
       '</aside>' +
       '</div>' +
-      '<div class="pk-bar">' +
-      '<div class="pk-bar-row1">' +
-      '<div class="pk-bar-l">' + barLeft + '</div>' +
+      '<div class="pk-bar' + (barLeft ? '' : ' no-left') + '">' +
+      (barLeft ? '<div class="pk-bar-l">' + barLeft + '</div>' : '') +
+      '<div class="pk-bar-mid">' +
       '<div class="pk-bar-c">' + noteHtml + '</div>' +
-      (mainHtml ? '<div class="pk-acts pk-mainacts">' + mainHtml + '</div>' : '') +
+      '<div class="pk-acts pk-mainacts">' + mainHtml + '</div>' +
       '</div>' +
-      (betHtml ? '<div class="pk-betrow">' + betHtml + '</div>' : '') +
+      '<div class="pk-betrow">' + betHtml + '</div>' +
       '</div>' +
       runModalHtml(snap) +
       topupModal +
