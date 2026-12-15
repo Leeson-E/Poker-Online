@@ -585,3 +585,64 @@ body.pk-full main > .card {
   .pk-chips{ top: 29%; }
   .pk-chip{ font-size: 9px; padding: 1px 8px; }
 }
+
+/* ================= v0.15：自己并到手牌左边 + 头像字号收一档 ================= */
+
+/* 自己的身份信息不再单独占一个座位卡，改成挂在手牌左侧的一行
+   （用绝对定位挂在手牌框外面，这样手牌本身还留在桌面正中） */
+.pk-seat.me.inline{
+  position: absolute; right: calc(100% + 7px); top: 50%;
+  transform: translateY(-50%);
+  width: auto; display: flex; flex-direction: row; align-items: center; gap: 5px;
+  pointer-events: none;
+}
+.pk-seat.me.inline .row{ gap: 4px; }
+.pk-seat.me.inline .pk-id{ line-height: 1.06; }
+.pk-seat.me.inline .pk-id .nm{ max-width: 58px; }
+.pk-myhand{ display: flex; align-items: center; gap: 3px; }
+.pk-mycards{ gap: 8px; }
+/* 弃牌后身份信息仍在，只是手牌收起 —— 别把整块也灰没 */
+.pk-mycards .pk-seat.me.inline.fold{ opacity: 1; }
+
+@media (orientation: landscape){
+  .pk-avatar{ width: 22px; height: 22px; font-size: 10px; }
+  .pk-seat.me .pk-avatar{ width: 26px; height: 26px; font-size: 11.5px; }
+  .pk-dealer{ width: 14px; height: 14px; margin-top: -7px; left: -14px; font-size: 7.5px; }
+  .pk-id .nm{ font-size: 9px; max-width: 48px; }
+  .pk-id .ch{ font-size: 8px; }
+  .pk-tag{ font-size: 8px; height: 10px; line-height: 10px; padding: 0 3px; border-radius: 3px; }
+}
+
+/* ================= v0.15 上方中间的读秒 ================= */
+/* 挂在顶部信息条正中：不会压到顶部座位，也不挡底池 */
+.pk-head{ position: relative; }
+.pk-count{
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 14; display: none; align-items: center; justify-content: center;
+  min-width: 30px; height: 24px; padding: 0 8px; box-sizing: border-box;
+  border-radius: 12px;
+  font: 800 15px/1 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; color: #ecc777;
+  background: rgba(6, 18, 13, .9);
+  border: 1px solid rgba(236, 199, 119, .45);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .5);
+  pointer-events: none;
+}
+.pk-count.on{ display: flex; }
+/* 最后 5 秒：标红 + 放大，每减一秒闪一下 */
+.pk-count.hot{
+  color: #ff5a5a; font-size: 21px; height: 31px; min-width: 38px;
+  border-color: rgba(255, 90, 90, .7);
+  background: rgba(30, 6, 6, .9);
+  box-shadow: 0 0 0 1px rgba(255, 90, 90, .3), 0 0 22px rgba(255, 70, 70, .5);
+  animation: pkcount .52s cubic-bezier(.2, 1.5, .4, 1);
+}
+@keyframes pkcount{
+  0%{ transform: translate(-50%, -50%) scale(1.5); color: #ff2626; }
+  60%{ transform: translate(-50%, -50%) scale(1.06); }
+  100%{ transform: translate(-50%, -50%) scale(1); color: #ff5a5a; }
+}
+@media (max-height: 420px){
+  .pk-count{ height: 19px; font-size: 13px; min-width: 26px; border-radius: 10px; }
+  .pk-count.hot{ height: 26px; font-size: 18px; min-width: 33px; border-radius: 13px; }
+}
