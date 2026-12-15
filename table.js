@@ -1073,7 +1073,10 @@
       '</div>' +
       '</div>' +
       '<aside class="pk-side">' +
-      '<div class="pk-sideh"><span>日志流水</span><span>第 ' + snap.handNo + ' 手</span></div>' +
+      '<div class="pk-sideh"><span>日志流水</span>' +
+      '<span style="display:flex;gap:7px;align-items:center">' +
+      '<b id="pkTalent" style="cursor:pointer;color:#ecc777;font-weight:400">天赋</b>' +
+      '<span>第 ' + snap.handNo + ' 手</span></span></div>' +
       '<div class="pk-log" id="pkLog">' + (logHtml || '<div class="lg-row"><span class="lg-m">暂无记录</span></div>') + '</div>' +
       resHtml +
       '</aside>' +
@@ -1094,6 +1097,7 @@
     document.body.classList.add('pk-full');
     var lg = $('pkLog'); if (lg) lg.scrollTop = lg.scrollHeight;
     var st = $('pkStop'); if (st) st.onclick = hostStop;
+    var pt = $('pkTalent'); if (pt) pt.onclick = function () { if (window.Talent) window.Talent.open(); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-run]'), function (b) {
       b.onclick = function () { sendRunPick(Number(b.getAttribute('data-run'))); };
     });
