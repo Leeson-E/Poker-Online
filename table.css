@@ -643,3 +643,68 @@ body.pk-full main > .card {
   .pk-count{ height: 19px; font-size: 13px; min-width: 26px; border-radius: 10px; }
   .pk-count.hot{ height: 26px; font-size: 18px; min-width: 33px; border-radius: 13px; }
 }
+
+/* ================= v0.19 宝箱图标 + 补注中状态 ================= */
+/* 宝箱图标紧贴底池数字 */
+.pk-chest{
+  font-size: 14px; line-height: 1; margin-left: 2px;
+  animation: pk-chest-bob 1.6s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px rgba(255, 200, 80, .65));
+}
+.pk-chest.done{ animation: none; opacity: .85; }
+@keyframes pk-chest-bob{
+  0%,100%{ transform: translateY(0) rotate(-7deg); }
+  50%{ transform: translateY(-2px) rotate(7deg); }
+}
+/* 局间自动补注 / 0 筹码等待确认 */
+.pk-chip.wait{
+  background: rgba(96, 165, 250, .14);
+  border-color: rgba(147, 197, 253, .5);
+  color: #bfdbfe;
+}
+.pk-tag.wait{
+  background: rgba(30, 58, 138, .78);
+  border: 1px solid rgba(147, 197, 253, .55);
+  color: #dbeafe;
+  animation: pk-wait-pulse 1.2s ease-in-out infinite;
+}
+.pk-seat.pending .pk-avatar{
+  box-shadow: 0 0 0 2px rgba(147, 197, 253, .85), 0 0 16px rgba(96, 165, 250, .55);
+}
+@keyframes pk-wait-pulse{
+  0%,100%{ opacity: 1; }
+  50%{ opacity: .55; }
+}
+
+/* ================= v0.20 操作区按单机版顺序一行排开 + 宝箱在金额左侧 ================= */
+.pk-pot .pk-chest{ margin: 0; }
+.pk-actrow{
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; justify-content: flex-end;
+}
+.pk-actrow > button{ white-space: nowrap; }
+.pk-actrow .q{
+  min-width: 0; padding: 6px 9px; font-size: 11.5px; line-height: 1.2; border-radius: 8px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(140,170,155,.28); color: #9fb8aa;
+}
+.pk-actrow .q:hover:not(:disabled){ color: #e9f3ec; background: rgba(255,255,255,.1); }
+.pk-actrow .q:disabled{ opacity: .3; cursor: default; }
+.pk-actrow input[type=range]{
+  flex: 0 1 110px; width: 110px; min-width: 56px; accent-color: #ecc777; height: 4px; cursor: pointer;
+}
+.pk-actrow .amt{
+  flex: 0 0 auto; width: 62px; height: 30px; border-radius: 8px; text-align: center;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(236,199,119,.35);
+  color: #ecc777; font-family: inherit; font-size: 13px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pk-actrow .amt:disabled{ opacity: .35; }
+@media (max-width: 1100px){
+  .pk-actrow{ gap: 5px; }
+  .pk-actrow .q{ padding: 5px 7px; font-size: 11px; }
+  .pk-actrow input[type=range]{ width: 84px; }
+  .pk-actrow .amt{ width: 54px; height: 28px; font-size: 12px; }
+}
+@media (max-width: 860px){
+  .pk-actrow input[type=range]{ width: 64px; min-width: 44px; }
+  .pk-actrow .amt{ width: 48px; }
+}
