@@ -19,11 +19,12 @@
     equity: null, eqKey: '',
     bust: false, refilling: false,
     /* v0.11 新增 */
-    talents: {},          // seatNo -> { p：每手触发概率，w：五个方向的权重 }
     skipSeats: {},        // 主动离桌、但从牌局里还没摘掉的座位
     topupHand: -1,        // 已经处理过补筹码弹窗的手数，避免每帧重复弹
     clockTick: null,
-    topping: false
+    topping: false,
+    /* v0.12 新增 */
+    runView: -1           // 发多次时正在播第几条线（-1 = 没在播）
   };
 
   var BUYIN = 2000;       // 一桌带入额，也是每局开始前要补到的目标
@@ -43,7 +44,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=10';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=11';
     document.head.appendChild(l);
   }
 
@@ -107,8 +108,6 @@
     T.pub.on('broadcast', { event: 'runpick' }, function (m) { onRemoteRunPick(m.payload); });
     T.pub.on('broadcast', { event: 'runvote' }, function (m) { onRemoteRunVote(m.payload); });
     T.pub.on('broadcast', { event: 'refill' }, function (m) { onRemoteRefill(m.payload); });
-    T.pub.on('broadcast', { event: 'talent' }, function (m) { onRemoteTalent(m.payload); });
-    T.pub.on('broadcast', { event: 'talentreq' }, function () { sendTalent(); });
     T.pub.on('broadcast', { event: 'leaveT' }, function (m) { onRemoteLeave(m.payload); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     await T.pub.subscribe();
@@ -163,11 +162,8 @@
     // 全下后不走引擎的「座位 0 是不是人」判断，统一交给协商流程
     T.table.onRunout = function () { return true; };
     // 天赋：引擎每手发完底牌会回调这里，按每个座位自己的天赋参数决定要不要换牌
-    installTalentDeal();
     T.skipSeats = {};
     T.topupHand = -1;
-    T.talents = {};
-    applyMyTalent();
     T.table.log('牌局开始', 'hand');
 
     T.active = true; T.running = true;
@@ -186,7 +182,6 @@
           // 每局开始前：谁桌面筹码不到 2,000，先等他补满再发牌（不补就一直等，最多 9 秒）
           await waitTopups(9000);
           if (!T.running) break;
-          askTalents();
           t.startHand();
           // 已经主动离桌的人，这一手直接算弃牌，不再占行动位
           applySkips();
@@ -203,6 +198,9 @@
           var n = await negotiateRuns(h);
           if (!T.running) break;
           try { h.runOutTimes(n); } catch (e) { console.warn('[table] runout', e); }
+          // 发多次：一条线一条线地推，让前端逐次播发牌动画
+          await playRunouts(h);
+          if (!T.running) break;
           pushAll();
           await sleep(700);
           idle = 0;
@@ -444,106 +442,34 @@
     pushAll();
   }
 
-  /* ---------- 天赋：从大厅拿参数，房主按座位换牌 ---------- */
-  function talentAPI() { return window.Talent || null; }
-
-  function myTalentParams() {
-    var A = talentAPI();
-    if (!A || !A.params) return null;
-    try { return A.params(); } catch (e) { return null; }
-  }
-
-  function applyMyTalent() {
-    if (!T.mySeatNo) return;
-    var q = myTalentParams();
-    if (q) T.talents[T.mySeatNo] = q;
-  }
-
-  function sendTalent() {
-    var q = myTalentParams();
-    if (!q || !T.pub || !T.mySeatNo) return;
-    if (T.role === 'host') { T.talents[T.mySeatNo] = q; return; }
-    T.pub.send({ type: 'broadcast', event: 'talent', payload: { seatNo: T.mySeatNo, p: q.p, w: q.w } });
-  }
-
-  function onRemoteTalent(p) {
-    if (T.role !== 'host' || !p || !p.seatNo) return;
-    T.talents[p.seatNo] = { p: Math.max(0, Math.min(100, Number(p.p) || 0)), w: p.w || {} };
-  }
-
-  function askTalents() {
-    applyMyTalent();
-    if (T.pub) T.pub.send({ type: 'broadcast', event: 'talentreq', payload: {} });
-  }
-
-  // 从牌堆里找一对符合条件的两张牌（同花 / 连张 / 同花连张 / 对子 / 大于 7）
-  function talentPair(deck, kind, rng) {
-    var cand = [];
-    for (var i = 0; i < deck.length; i++) {
-      for (var j = i + 1; j < deck.length; j++) {
-        var a = deck[i], b = deck[j], dr = Math.abs(a.r - b.r);
-        if (kind === 'flush' && a.s === b.s) cand.push([i, j]);
-        else if (kind === 'straight' && dr === 1) cand.push([i, j]);
-        else if (kind === 'sc' && a.s === b.s && dr === 1) cand.push([i, j]);
-        else if (kind === 'pair' && a.r === b.r) cand.push([i, j]);
-        else if (kind === 'high' && a.r > 7 && b.r > 7) cand.push([i, j]);
-      }
+  /* ---------- 发多次：逐条线播发牌动画 ---------- */
+  // 把第 r 条线的公共牌一张一张亮出来（客户端按 runStage 只显示前 N 张）
+  async function revealRunBoard(board) {
+    var b = board || [];
+    for (var k = 1; k <= b.length; k++) {
+      if (!T.running) return;
+      T.runStage = k;
+      pushAll();
+      await sleep(150);
     }
-    if (!cand.length) return null;
-    var pick = cand[Math.floor((rng || Math.random)() * cand.length)];
-    return [deck[pick[0]], deck[pick[1]]];
+    T.runStage = b.length;
   }
 
-  function rollTalentKind(w, rng) {
-    var keys = ['flush', 'straight', 'sc', 'pair', 'high', 'air'];
-    var acc = 0, p = (typeof rng === 'function' ? rng() : rng) * 100;
-    for (var i = 0; i < keys.length; i++) {
-      acc += (w && w[keys[i]]) || 0;
-      if (p < acc) return keys[i];
+  async function playRunouts(h) {
+    T.runView = -1; T.runStage = -1;
+    var rs = (h && h.result && h.result.runs) ? h.result.runs : null;
+    if (!rs || rs.length < 2) return;
+    for (var r = 0; r < rs.length; r++) {
+      if (!T.running) break;
+      T.runView = r;
+      T.runStage = 0;          // 先清空公共牌位，再从翻牌开始亮
+      pushAll();
+      await sleep(300);
+      await revealRunBoard(rs[r].board);
+      if (!T.running) break;
+      await sleep(900);        // 留一点时间给这一条线的收池明细看
     }
-    return 'air';
-  }
-
-  function talentName(id) {
-    var A = talentAPI();
-    if (A && A.nameOf) { try { return A.nameOf(id); } catch (e) {} }
-    return id;
-  }
-
-  function installTalentDeal() {
-    if (!T.table) return;
-    T.table.talentDeal = function (hand) {
-      hand.talentInfo = [];
-      Object.keys(T.talents).forEach(function (k) {
-        var seatNo = Number(k);
-        var ti = T.map.indexOf(seatNo);
-        if (ti < 0 || !hand.ss[ti]) return;
-        var info = T.talents[seatNo];
-        if (!info || !(info.p > 0)) return;
-        if (Math.random() * 100 >= info.p) return;
-        var kind = rollTalentKind(info.w, Math.random);
-        if (kind === 'air') return;
-        var mine = hand.ss[ti];
-        if (!mine.cards || mine.cards.length !== 2) return;
-        var pair = talentPair(hand.deck, kind, Math.random);
-        if (!pair) return;
-        // 再核一遍：换进来的两张必须真的符合这个方向，避免换出一手不对的牌
-        var dr = Math.abs(pair[0].r - pair[1].r);
-        var okPair = kind === 'flush' ? pair[0].s === pair[1].s
-          : kind === 'straight' ? dr === 1
-            : kind === 'sc' ? (pair[0].s === pair[1].s && dr === 1)
-              : kind === 'pair' ? pair[0].r === pair[1].r
-                : kind === 'high' ? (pair[0].r > 7 && pair[1].r > 7) : false;
-        if (!okPair) return;
-        // 换牌：新牌从牌堆拿掉，换下来的两张塞回牌堆中间，整副牌不重复
-        hand.deck = hand.deck.filter(function (c) { return c !== pair[0] && c !== pair[1]; });
-        var old = mine.cards.slice();
-        mine.cards = [pair[0], pair[1]];
-        old.forEach(function (c) { hand.deck.splice(Math.floor(Math.random() * hand.deck.length), 0, c); });
-        hand.talentInfo.push({ seat: ti, name: talentName(kind) });
-        T.table.log(T.table.seats[ti].name + ' 天赋触发：「' + talentName(kind) + '」', 'safe');
-      });
-    };
+    T.runView = -1; T.runStage = -1;
   }
 
   async function negotiateRuns(h) {
@@ -695,12 +621,25 @@
       winSeats.forEach(function (i) { if (snap.seats[i]) snap.seats[i].win = true; });
       snap.result = {
         pot: h.result.pot, byFold: h.result.byFold,
+        potCommitted: h.result.committed, refund: h.result.refund,
         pots: (h.result.pots || []).map(function (p) { return { label: p.label, amount: p.amount }; }),
         summary: h.result.summary || [],
         safe: h.result.safe || null,
-        runs: h.result.runs ? h.result.runs.length : 1
+        runs: h.result.runs ? h.result.runs.length : 1,
+        // 逐条线的公共牌 + 收池（发多次时给客户端播发牌动画用）
+        runList: h.result.runs ? h.result.runs.map(function (rd) {
+          return { board: raw(rd.board), pays: (rd.pays || []).map(function (p) { return { seat: p.seat, amount: p.amount }; }) };
+        }) : null,
+        // 成就判定要用的动作流水与全下人数
+        actions: (h.actions || []).map(function (a) {
+          return { seat: a.seat, type: a.type, street: a.street, amount: a.amount || 0 };
+        }),
+        allInCount: (h.ss || []).filter(function (s) { return s.allIn; }).length
       };
     }
+    // 发多次：正在播第几条线（0 起）、已经亮出几张公共牌；没在播时为 -1
+    snap.runView = (typeof T.runView === 'number') ? T.runView : -1;
+    snap.runStage = (typeof T.runStage === 'number') ? T.runStage : -1;
     // 全下发牌次数：提案 / 投票进度（按接收者定制）
     if (T.nego && T.role === 'host') {
       var ng = T.nego;
@@ -721,7 +660,6 @@
       };
     }
     // 天赋触发（本手谁换到了天赋牌）
-    snap.talent = (h && h.talentInfo && h.talentInfo.length) ? h.talentInfo.slice() : null;
     snap.logs = t.logs.slice(-60);
     return snap;
   }
@@ -753,7 +691,6 @@
         T.seatSub.subscribe();
       }
       // 第一次收到状态就把自己的天赋参数报给房主，房主发牌时按座位生效
-      setTimeout(sendTalent, 400);
     }
     if (!T.snap || T.snap.me < 0) T.snap = payload;
     render();
@@ -787,7 +724,6 @@
     if (T.pub) return;
     T.pub = sb().channel('game:' + T.code, { config: { broadcast: { self: false } } });
     T.pub.on('broadcast', { event: 'state' }, function (m) { onState(m.payload); });
-    T.pub.on('broadcast', { event: 'talentreq' }, function () { sendTalent(); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     await T.pub.subscribe();
   }
@@ -815,8 +751,11 @@
     var s = snap.seats[me];
     if (!s.cards || s.cards.length !== 2) return '';
     if (s.folded) return '';
-    return '<div class="pk-mycards">' +
-      s.cards.map(function (c) { return pcard(c, true, s.win ? 'win' : ''); }).join('') +
+    var isBest = !!(T.bestSeats && T.bestSeats[me]);
+    return '<div class="pk-mycards' + (isBest ? ' bestwin' : '') + '">' +
+      s.cards.map(function (c) {
+        return pcard(c, true, (s.win ? 'win ' : '') + (isBest ? 'best' : ''));
+      }).join('') +
       '</div>';
   }
 
@@ -828,7 +767,8 @@
     var t = s.handText || '';
     if (!t) {
       try {
-        var all = s.cards.concat(snap.board || []);
+        var board = (T.viewBoard && T.viewBoard.length >= 3) ? T.viewBoard : (snap.board || []);
+        var all = s.cards.concat(board);
         if (all.length >= 5) t = P.describeHand(P.eval7(all));
       } catch (e) { t = ''; }
     }
@@ -852,13 +792,41 @@
 
     if (!snap.ended) eqText(snap); else { T.equity = null; T.eqKey = ''; }
 
-    // 每打完一手记 1 点天赋点（幂等，同一手只加一次）
-    if (window.Talent && window.Talent.countHand) {
-      try {
-        if (snap.ended) window.Talent.countHand(snap.handNo);
-        else if (snap.handNo > 1) window.Talent.countHand(snap.handNo - 1);
-      } catch (e) {}
+    // 成就判定：每手结算后判一次（同一手幂等），横幅只有自己看得到
+    if (window.Achv && window.Achv.check) { try { window.Achv.check(snap); } catch (e) {} }
+    if (window.Achv && window.Achv.refreshTotal) { try { window.Achv.refreshTotal(snap); } catch (e) {} }
+
+    // ---- 当前要显示的公共牌 + 谁的最大组合 ----
+    // 发多次时按「正在播第几条线 · 已亮出几张」来画，播完停在最后一条线
+    var viewBoard = snap.board || [];
+    var playingRun = !!(snap.ended && snap.result && snap.result.runList && snap.result.runList.length > 1 && snap.runView >= 0);
+    if (playingRun) {
+      var rl = snap.result.runList[snap.runView] || { board: [] };
+      var stg = (typeof snap.runStage === 'number' && snap.runStage >= 0) ? snap.runStage : (rl.board || []).length;
+      viewBoard = (rl.board || []).slice(0, stg);
     }
+    // 并列最大的人都算进去：每个人的最佳五张都高亮（座位手牌 + 公共牌）
+    var bestSet = {}, bestSeats = {}, bestText = '';
+    if (snap.ended && viewBoard.length >= 5) {
+      var ranked = [];
+      snap.seats.forEach(function (s, i) {
+        if (i === undefined) return;
+        if (!s.cards || s.cards.length !== 2 || s.folded) return;
+        ranked.push({ i: i, hand: P.eval7(s.cards.concat(viewBoard)), cards: s.cards });
+      });
+      if (ranked.length) {
+        var top = ranked[0].hand;
+        for (var rj = 1; rj < ranked.length; rj++) if (P.cmpHand(ranked[rj].hand, top) > 0) top = ranked[rj].hand;
+        ranked.forEach(function (x) {
+          if (P.cmpHand(x.hand, top) !== 0) return;
+          bestSeats[x.i] = true;
+          var five = bestFive(x.cards.concat(viewBoard));
+          (five || []).forEach(function (c) { bestSet[c.r + c.s] = true; });
+        });
+        try { bestText = P.describeHand(top); } catch (e) { }
+      }
+    }
+    T.viewBoard = viewBoard; T.bestSeats = bestSeats; T.bestText = bestText;
 
     // ---- 座位 ----
     var seatsHtml = '';
@@ -874,6 +842,7 @@
         cardsHtml = '<div class="pk-cards">' + s.cards.map(function (c) {
           var extra = [];
           if (showCards && s.win) extra.push('win');
+          if (bestSeats[i]) extra.push('best');
           return pcard(c, showCards, extra.join(' '));
         }).join('') + '</div>';
       } else if (i !== me && !s.folded && !snap.ended && !snap.showdown) {
@@ -920,20 +889,28 @@
     }
 
     // ---- 公共牌 ----
-    var bestSet = null;
-    if (snap.ended && snap.board && snap.board.length >= 5) {
-      var all = snap.board.slice();
-      snap.seats.forEach(function (s) { if (s.cards && s.cards.length === 2 && !s.folded) all = all.concat(s.cards); });
-      var bf = bestFive(all);
-      if (bf) bestSet = bf.map(function (c) { return c.r + c.s; });
-    }
     var boardHtml = '';
     for (var bi = 0; bi < 5; bi++) {
-      var c = snap.board && snap.board[bi];
+      var c = viewBoard[bi];
       if (!c) { boardHtml += '<div class="pcard slot"></div>'; continue; }
-      var ex = (bestSet && bestSet.indexOf(c.r + c.s) >= 0) ? 'best' : '';
+      var ex = bestSet[c.r + c.s] ? 'best' : '';
       boardHtml += pcard(c, true, ex);
     }
+    // 发多次播放进度 + 牌型最大提示（并排放一行，别叠到别的东西上）
+    var chipList = [];
+    if (playingRun) {
+      chipList.push({ t: '第 ' + (snap.runView + 1) + ' / ' + snap.result.runList.length + ' 次发牌', c: 'gold' });
+    } else if (snap.ended && snap.result && snap.result.runList && snap.result.runList.length > 1) {
+      chipList.push({ t: '已发 ' + snap.result.runList.length + ' 次', c: 'dim' });
+    }
+    if (bestText) {
+      var bn = Object.keys(bestSeats).map(function (k) { return snap.seats[+k] ? snap.seats[+k].name : ''; })
+        .filter(Boolean).join('、');
+      chipList.push({ t: '牌型最大：' + bestText + (bn ? '　' + bn : ''), c: 'gold' });
+    }
+    var chipHtml = chipList.length ? '<div class="pk-chips">' + chipList.map(function (x) {
+      return '<span class="pk-chip ' + x.c + '">' + esc(x.t) + '</span>';
+    }).join('') + '</div>' : '';
 
     // ---- 底池 ----
     var potHtml = '<div class="pk-pot"><span class="lbl">底池</span><span class="val">' + money(snap.pot) + '</span></div>';
@@ -1066,6 +1043,7 @@
       '<div class="pk-felt"></div>' +
       potHtml +
       '<div class="pk-board">' + boardHtml + '</div>' +
+      chipHtml +
       '<div class="pk-stageline">' + esc(snap.streetCn || '') + '</div>' +
       bannerHtml +
       '<div class="pk-seats">' + seatsHtml + '</div>' +
@@ -1075,7 +1053,7 @@
       '<aside class="pk-side">' +
       '<div class="pk-sideh"><span>日志流水</span>' +
       '<span style="display:flex;gap:7px;align-items:center">' +
-      '<b id="pkTalent" style="cursor:pointer;color:#ecc777;font-weight:400">天赋</b>' +
+      '<b id="pkAchv" style="cursor:pointer;color:#ecc777;font-weight:400">成就</b>' +
       '<span>第 ' + snap.handNo + ' 手</span></span></div>' +
       '<div class="pk-log" id="pkLog">' + (logHtml || '<div class="lg-row"><span class="lg-m">暂无记录</span></div>') + '</div>' +
       resHtml +
@@ -1097,7 +1075,7 @@
     document.body.classList.add('pk-full');
     var lg = $('pkLog'); if (lg) lg.scrollTop = lg.scrollHeight;
     var st = $('pkStop'); if (st) st.onclick = hostStop;
-    var pt = $('pkTalent'); if (pt) pt.onclick = function () { if (window.Talent) window.Talent.open(); };
+    var pt = $('pkAchv'); if (pt) pt.onclick = function () { if (window.Achv) window.Achv.open(); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-run]'), function (b) {
       b.onclick = function () { sendRunPick(Number(b.getAttribute('data-run'))); };
     });
@@ -1272,6 +1250,7 @@
     if (T.nego) { if (T.nego.pickResolve) { try { T.nego.pickResolve(1); } catch (e) {} } T.nego = null; }
     closeChannels();
     T.active = false; T.snap = null; T.table = null; T.role = 'guest'; T.bust = false;
+    T.runView = -1; T.runStage = -1; T.viewBoard = null; T.bestSeats = null;
     document.body.classList.remove('pk-full');
   }
 
@@ -1283,6 +1262,7 @@
     refill: refillMe,
     chooseRuns: sendRunPick,
     isActive: function () { return T.active; },
+    snap: function () { return T.snap; },
     render: render,
     debug: function () {
       var h = T.table && T.table.hand;
