@@ -50,7 +50,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=15';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=16';
     document.head.appendChild(l);
   }
 
@@ -926,8 +926,10 @@
 
     var hand = '';
     if (hasCards) {
+      var mine = (T.bestHole && T.bestHole[me]) || null;
       hand = '<div class="pk-myhand">' + s.cards.map(function (c) {
-        return pcard(c, true, (s.win ? 'win ' : '') + (isBest ? 'best' : ''));
+        var hot = !!(mine && mine[c.r + c.s]);
+        return pcard(c, true, (s.win ? 'win ' : '') + (hot ? 'best' : ''));
       }).join('') + '</div>';
     }
 
@@ -1001,28 +1003,49 @@
       var stg = (typeof snap.runStage === 'number' && snap.runStage >= 0) ? snap.runStage : (rl.board || []).length;
       viewBoard = (rl.board || []).slice(0, stg);
     }
-    // 并列最大的人都算进去：每个人的最佳五张都高亮（座位手牌 + 公共牌）
-    var bestSet = {}, bestSeats = {}, bestText = '';
+    // 并列最大的人都算进去：每个人的最佳五张都高亮，但只高亮「真的进了这五张」的牌
+    var bestSet = {}, bestSeats = {}, bestText = '', bestHole = {};
     if (snap.ended && viewBoard.length >= 5) {
       var ranked = [];
       snap.seats.forEach(function (s, i) {
-        if (i === undefined) return;
         if (!s.cards || s.cards.length !== 2 || s.folded) return;
         ranked.push({ i: i, hand: P.eval7(s.cards.concat(viewBoard)), cards: s.cards });
       });
       if (ranked.length) {
         var top = ranked[0].hand;
         for (var rj = 1; rj < ranked.length; rj++) if (P.cmpHand(ranked[rj].hand, top) > 0) top = ranked[rj].hand;
+        var boardKeys = {};
+        viewBoard.forEach(function (c) { boardKeys[c.r + c.s] = true; });
+        var winners = [], union = {}, unionN = 0;
         ranked.forEach(function (x) {
           if (P.cmpHand(x.hand, top) !== 0) return;
           bestSeats[x.i] = true;
-          var five = bestFive(x.cards.concat(viewBoard));
-          (five || []).forEach(function (c) { bestSet[c.r + c.s] = true; });
+          var five = bestFive(x.cards.concat(viewBoard)) || [];
+          // 自己这手只亮进入最大五张的那张/两张手牌
+          var hk = {};
+          five.forEach(function (c) { if (!boardKeys[c.r + c.s]) hk[c.r + c.s] = true; });
+          bestHole[x.i] = hk;
+          winners.push(five);
+          five.forEach(function (c) {
+            if (boardKeys[c.r + c.s] && !union[c.r + c.s]) { union[c.r + c.s] = true; unionN++; }
+          });
         });
+        // 公共牌：并列时取并集，但永远不超过 5 张（超过就退回第一个赢家的组合）
+        if (unionN > 5 && winners.length) {
+          union = {};
+          winners[0].forEach(function (c) { if (boardKeys[c.r + c.s]) union[c.r + c.s] = true; });
+          Object.keys(bestHole).forEach(function (k) {
+            var hk2 = {};
+            winners[0].forEach(function (c) { if (!boardKeys[c.r + c.s]) hk2[c.r + c.s] = true; });
+            bestHole[k] = hk2;
+          });
+        }
+        bestSet = union;
         try { bestText = P.describeHand(top); } catch (e) { }
       }
     }
     T.viewBoard = viewBoard; T.bestSeats = bestSeats; T.bestText = bestText;
+    T.bestHole = bestHole;
 
     // ---- 座位 ----
     var seatsHtml = '';
@@ -1038,7 +1061,7 @@
         cardsHtml = '<div class="pk-cards">' + s.cards.map(function (c) {
           var extra = [];
           if (showCards && s.win) extra.push('win');
-          if (bestSeats[i]) extra.push('best');
+          if (showCards && bestHole[i] && bestHole[i][c.r + c.s]) extra.push('best');
           return pcard(c, showCards, extra.join(' '));
         }).join('') + '</div>';
       } else if (i !== me && !s.folded && !snap.ended && !snap.showdown) {
