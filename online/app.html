@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link id="pk-css" rel="stylesheet" href="table.css?v=18">
+<link id="pk-css" rel="stylesheet" href="table.css?v=19">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -191,7 +191,8 @@
     flex:0 0 auto; border-radius:6px; background:rgba(255,255,255,.028); border-left:3px solid rgba(255,255,255,.1);
   }
   .aw-row.on{background:rgba(236,199,119,.075); border-left-color:rgba(236,199,119,.85)}
-  .aw-row .aw-nm{font-size:11px; font-weight:600; white-space:nowrap; min-width:60px; line-height:1}
+  .aw-row .aw-nm{font-size:11px; font-weight:600; white-space:nowrap; min-width:60px; line-height:1; display:inline-flex; align-items:center; gap:4px}
+  .aw-bc{font-style:normal; font-size:9px; line-height:1; padding:2px 4px; border-radius:3px; color:#241a05; background:linear-gradient(135deg,#f3d27a,#d9a93f); font-weight:700; letter-spacing:.5px}
   .aw-row .aw-ds{flex:1; min-width:0; font-size:10px; color:var(--muted); line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .aw-row .aw-st{flex:0 0 auto; font-size:10px; line-height:1; white-space:nowrap; color:#6f8b7c; text-align:right; min-width:44px}
   .aw-row.on .aw-st{color:var(--gold)}
@@ -217,9 +218,9 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.25 · 发牌每张1.5秒 + 反超气泡常驻不闪</div>
+<div class="ver">v0.26 · 偷鸡判定修正 + 8项成就全桌广播</div>
 
-<!-- 成就达成横幅（只有自己看得到） -->
+<!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
 
 <!-- 成就面板 -->
@@ -233,7 +234,7 @@
     </div>
     <div class="tw-list aw-list" id="awList"></div>
     <div class="tw-tip">
-      达成成就时顶部会弹横幅，只有你自己看得到。可重复成就会累计次数，右下角显示「×N」。
+      达成成就时顶部会弹横幅；带「全桌」标记的成就达成时，同桌所有玩家都会看到横幅并记入牌桌日志。可重复成就会累计次数，右下角显示「×N」。
     </div>
   </div>
 </div>
@@ -926,6 +927,12 @@
   ];
   function achvById(id) { return ACHV_DEFS.filter(function (a) { return a.id === id; })[0] || null; }
 
+  // 这些成就一旦有人达成，全桌玩家都弹横幅、并写入牌桌日志；其余成就仅达成者本机可见
+  var BROADCAST_ACHV = {
+    'hand-27': 1, 'hand-aa': 1, 'hand-22': 1, 'allin3': 1,
+    'oneshot': 1, 'win-not-needed': 1, 'riverkill': 1, 'bluff': 1
+  };
+
   // 存档格式：{ id: { n: 次数, t: 最近达成时间, lv: 上次领奖时的资产档位 } }
   function readAchv() {
     try {
@@ -1108,6 +1115,10 @@
     if (!(mainGain(snap) > 0)) return false;
     var board = snapBoard(snap);
     if (board.length < 3) return false;
+    // 关键：至少有一个对手（含被打跑的弃牌者）在最终公共牌上比自己大。
+    // 若所有弃牌对手牌都比自己小，属于领先收池，不算诈唬成功。
+    // byFold 时弃牌者底牌不下发，bluffBetter 由房主用完整手牌算好后随私有快照下发。
+    if (!snap.bluffBetter) return false;
     var acts = snap.result.actions || [];
     return acts.some(function (a) {
       return a.seat === snap.me && (a.type === 'raise' || a.type === 'allin') &&
@@ -1126,9 +1137,15 @@
     var meta = [];
     if (it.n > 1) meta.push('第 ' + it.n + ' 次');
     if (it.label) meta.push(it.label);
+    var titleHtml;
+    if (it.remote) {
+      titleHtml = esc(it.remote) + ' 达成「<b class="tier-' + it.tier + '">' + esc(it.name) + '</b>」';
+    } else {
+      titleHtml = '恭喜达成「<b class="tier-' + it.tier + '">' + esc(it.name) + '</b>」';
+    }
     el.innerHTML = '<span class="ico">🏆</span><div class="main">' +
-      '<div class="kick">ACHIEVEMENT · <b class="tier-' + it.tier + '">' + (TIER_CN[it.tier] || '') + '</b></div>' +
-      '<div class="title">恭喜达成「<b class="tier-' + it.tier + '">' + esc(it.name) + '</b>」</div>' +
+      '<div class="kick">ACHIEVEMENT · ' + (it.remote ? '全桌成就 · ' : '') + '<b class="tier-' + it.tier + '">' + (TIER_CN[it.tier] || '') + '</b></div>' +
+      '<div class="title">' + titleHtml + '</div>' +
       (meta.length ? '<div class="meta">' + esc(meta.join(' · ')) + '</div>' : '') +
       '</div>';
     el.classList.add('show');
@@ -1140,7 +1157,14 @@
     }, 2800);
   }
   function pushToast(def, n, label) {
-    achvQueue.push({ name: def.name, tier: def.tier, n: n, label: label || '' });
+    achvQueue.push({ name: def.name, tier: def.tier, n: n, label: label || '', remote: '' });
+    if (!achvTimer) toastNext();
+  }
+  // 全桌广播：别的玩家达成成就时，本机弹「XX 达成」横幅
+  function pushRemoteToast(player, id, n) {
+    var def = achvById(id);
+    if (!def) return;
+    achvQueue.push({ name: def.name, tier: def.tier, n: n || 1, label: '', remote: player || '其他玩家' });
     if (!achvTimer) toastNext();
   }
   function clearAchvToast() { clearTimeout(achvTimer); achvTimer = null; achvQueue = []; var el = $('achvToast'); if (el) el.classList.remove('show'); }
@@ -1172,7 +1196,7 @@
     writeAchv(map);
     pushToast(def, n, label);
     if ($('awWrap') && $('awWrap').classList.contains('show')) renderAchv();
-    return true;
+    return n;
   }
 
 
@@ -1196,7 +1220,8 @@
       var st = achvState(d, rec);
       var on = !!(rec && rec.n);
       html += '<div class="aw-row' + (on ? ' on' : '') + '">' +
-        '<span class="aw-nm tier-' + d.tier + '">' + esc(d.name) + '</span>' +
+        '<span class="aw-nm tier-' + d.tier + '">' + esc(d.name) +
+          (BROADCAST_ACHV[d.id] ? '<i class="aw-bc">全桌</i>' : '') + '</span>' +
         '<span class="aw-ds">' + esc(d.desc) + '</span>' +
         '<span class="aw-st">' + st + (on && d.repeat ? ' ×' + rec.n : '') + '</span></div>';
     });
@@ -1206,16 +1231,29 @@
   window.Achv = {
     // 每手结算时由 table.js 调一次（同一手只判一次）
     check: function (snap) {
-      if (!snap || !snap.ended || !snap.result) return;
+      // 公共快照（me=-1）不参与判定，也不能占用本手幂等标记，否则本人私有快照到达时会被跳过
+      if (!snap || !snap.ended || !snap.result || snap.me < 0) return;
       if (snap.handNo === window.Achv._last) return;
       window.Achv._last = snap.handNo;
       curTotal = totalAsset(snap);
       ACHV_DEFS.forEach(function (d) {
-        if (d.detect) { try { if (d.detect(snap)) unlock(d.id); } catch (e) { } }
+        if (!d.detect) return;
+        var n = 0;
+        try { if (d.detect(snap)) n = unlock(d.id); } catch (e) { return; }
+        // 全桌广播类：通知 table.js 转发给同桌玩家（仅本机真正新解锁时）
+        if (n && BROADCAST_ACHV[d.id]) {
+          try {
+            window.dispatchEvent(new CustomEvent('pk:achv', {
+              detail: { id: d.id, name: d.name, tier: d.tier, n: n, handNo: snap.handNo }
+            }));
+          } catch (e) {}
+        }
       });
     },
     // 新的一手开始时清掉横幅
     clearToast: clearAchvToast,
+    // 其他玩家达成全桌成就时，由 table.js 调用
+    remoteToast: function (player, id, n) { pushRemoteToast(player, id, n); },
     refreshTotal: function (snap) { curTotal = totalAsset(snap); return curTotal; },
     open: function () {
       curTotal = totalAsset(window.Table && Table.snap ? Table.snap() : null);
@@ -1376,6 +1414,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=26"></script>
+<script src="table.js?v=27"></script>
 </body>
 </html>
