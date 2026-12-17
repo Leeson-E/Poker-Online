@@ -37,7 +37,8 @@
     /* v0.18 新增：连续超时踢人 + 自己点离开 */
     timeouts: {},         // 座位号 → 连续超时次数
     kickSeats: {},        // 待踢出的座位号（手牌结束那一刻统一执行）
-    confirmLeave: false   // 「离开房间」确认框是否打开
+    confirmLeave: false,  // 「离开房间」确认框是否打开
+    achvSeen: {}          // 全桌成就广播去重：handNo_seatNo_id
   };
 
   var BUYIN = 2000;       // 一桌带入额，也是每局开始前要补到的目标
@@ -57,7 +58,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=18';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=19';
     document.head.appendChild(l);
   }
 
@@ -139,6 +140,7 @@
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     T.pub.on('broadcast', { event: 'kicked' }, function (m) { onKicked(m.payload); });
     T.pub.on('broadcast', { event: 'autoout' }, function (m) { onAutoOut(m.payload); });
+    T.pub.on('broadcast', { event: 'achv' }, function (m) { onRemoteAchv(m.payload); });
     await T.pub.subscribe();
 
     if (T.mySeatNo) {
@@ -975,6 +977,21 @@
         allInCount: (h.ss || []).filter(function (s) { return s.allIn; }).length
       };
     }
+    // 偷鸡成就：byFold 时弃牌者底牌不会下发，房主用完整手牌算「是否存在比本人强的对手（含已弃牌者）」，
+    // 只把布尔结果放进本人私有快照，不向其他客户端泄露弃牌者底牌
+    snap.bluffBetter = false;
+    if (h && h.result && h.result.byFold && forIdx >= 0) {
+      var bbBoard = (h.result.runs && h.result.runs.length)
+        ? h.result.runs[h.result.runs.length - 1].board : h.board;
+      var bbMe = h.ss[forIdx];
+      if (bbBoard && bbBoard.length >= 3 && bbMe && bbMe.cards && bbMe.cards.length === 2) {
+        var bbMine = P.eval7(bbMe.cards.concat(bbBoard));
+        snap.bluffBetter = h.ss.some(function (o, i) {
+          if (i === forIdx || !o.cards || o.cards.length !== 2) return false;
+          return P.cmpHand(P.eval7(o.cards.concat(bbBoard)), bbMine) > 0;
+        });
+      }
+    }
     // 宝箱：发牌时掉落（未开出）+ 房主侧正在等补注的座位
     snap.chest = (h && h.safe) ? { prize: h.safe.prize, awarded: !!h.safe.awarded } : null;
     snap.topupPending = Object.keys(T.pendingTopup || {}).map(function (no) {
@@ -1019,6 +1036,25 @@
   }
 
   /* ---------------- guest ---------------- */
+  function onRemoteAchv(p) {
+    if (!p || !p.id) return;
+    var key = (p.handNo || 0) + '_' + p.seatNo + '_' + p.id;
+    if (T.achvSeen[key]) return;
+    T.achvSeen[key] = 1;
+    var isMe = (p.seatNo === T.mySeatNo);
+    // 别人达成：弹全桌横幅；自己达成时本机已弹「恭喜达成」，不重复
+    if (!isMe && window.Achv && window.Achv.remoteToast) {
+      try { window.Achv.remoteToast(p.name || ('座位' + p.seatNo), p.id, p.n); } catch (e) {}
+    }
+    // 房主把全桌成就写进牌桌日志并立即同步，所有客户端的日志流水都能看到
+    if (T.role === 'host' && T.table && T.table.log) {
+      try {
+        T.table.log('【成就】' + (p.name || ('座位' + p.seatNo)) + ' 达成「' + (p.aname || p.id) + '」', 'achv');
+        pushAll();
+      } catch (e) {}
+    }
+  }
+
   function onState(payload) {
     if (!payload) return;
     if (!T.active) {
@@ -1884,8 +1920,25 @@
     T.active = false; T.snap = null; T.table = null; T.role = 'guest'; T.bust = false;
     T.runView = -1; T.runStage = -1; T.viewBoard = null; T.bestSeats = null;
     T.confirmLeave = false; T.timeouts = {}; T.kickSeats = {};
+    T.achvSeen = {};
     document.body.classList.remove('pk-full');
   }
+
+  // 本机达成「全桌广播类」成就时，由 app.html 派发 pk:achv，这里转发到公共频道
+  window.addEventListener('pk:achv', function (e) {
+    var d = (e && e.detail) || {};
+    if (!T.active || !T.pub || !d.id) return;
+    var nm = '';
+    if (T.snap && T.snap.seats && T.snap.seats[T.snap.me]) nm = T.snap.seats[T.snap.me].name || '';
+    T.pub.send({
+      type: 'broadcast', event: 'achv',
+      payload: {
+        seatNo: T.mySeatNo, name: nm, id: d.id, aname: d.name || '',
+        tier: d.tier || '', n: d.n || 1,
+        handNo: d.handNo || (T.snap && T.snap.handNo) || 0
+      }
+    });
+  });
 
   window.Table = {
     hostStart: hostStart,
