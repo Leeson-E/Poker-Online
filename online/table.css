@@ -281,6 +281,7 @@
 .lg-row.lg-street .lg-m { color: #9fd6b6; }
 .lg-row.lg-result .lg-m { color: #ecc777; }
 .lg-row.lg-safe .lg-m { color: #ffd98a; font-weight: 600; }
+.lg-row.lg-achv .lg-m { color: #ffd98a; font-weight: 700; }
 .pk-side .pk-res {
   flex: 0 0 auto; margin-top: 4px; padding-top: 4px; font-size: 10px; line-height: 1.5;
   max-height: 45%; overflow-y: auto; border-top: 1px solid rgba(236, 199, 119, .16);
