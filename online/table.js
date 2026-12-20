@@ -215,7 +215,7 @@
     while (T.running) {
       try {
         if (!t.hand || t.hand.ended) {
-          await sleep(t.handNo === 0 ? 500 : 1600);
+          await sleep(t.handNo === 0 ? 500 : 2000);
           if (!T.running) break;
           // 有人在外面观战等位、这桌有 AI 或空位：这一局开始前把他换上来
           await handleKicks();   // 连续两次超时的人：请出房间（房主被请出则只摘座位，牌局继续）
