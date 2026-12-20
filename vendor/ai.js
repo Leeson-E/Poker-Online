@@ -162,12 +162,12 @@
 
     /* ---------------- 翻牌前 ---------------- */
     if (pre) {
-      const openThresholds = { early: 1.78, mid: 1.58, late: 1.40 };
+      const openThresholds = { early: 1.55, mid: 1.38, late: 1.25 };
       const openTh = openThresholds[pos];
 
       switch (pid) {
         case 'rock': {
-          if (ratio >= 1.72) {
+          if (ratio >= 1.45) {
             if (!facingRaise && L.canRaise && rng() < 0.55) return doOpen(3);
             return { type: 'call' };
           }
@@ -175,38 +175,38 @@
         }
         case 'bluff': {
           if (facingRaise) {
-            if (ratio >= 1.85 && canRaiseNow()) return do3Bet(2.6);
-            if (ratio >= 1.05 || potOdds <= 0.16) return { type: 'call' };
+            if (ratio >= 1.60 && canRaiseNow()) return do3Bet(2.6);
+            if (ratio >= 0.82 || potOdds <= 0.16) return { type: 'call' };
             if (L.canRaise && pos === 'late' && rng() < 0.22) return do3Bet(2.4);
             return giveUp();
           }
-          if (ratio >= 1.0 || (pos === 'late' && rng() < 0.42)) {
+          if (ratio >= 0.85 || (pos === 'late' && rng() < 0.42)) {
             if (canRaiseNow()) return doOpen(3 + (rng() < 0.4 ? 1 : 0));
           }
-          if (ratio >= 0.78 || (potOdds < 0.10 && ratio > 0.5)) return { type: 'call' };
+          if (ratio >= 0.60 || (potOdds < 0.10 && ratio > 0.5)) return { type: 'call' };
           return giveUp();
         }
         case 'lag': {
           if (facingRaise) {
-            if (ratio >= 1.48 && canRaiseNow()) return do3Bet(2.8);
-            if (ratio >= 0.92 || (potOdds <= 0.20 && ratio >= 0.7)) return { type: 'call' };
+            if (ratio >= 1.30 && canRaiseNow()) return do3Bet(2.8);
+            if (ratio >= 0.72 || (potOdds <= 0.20 && ratio >= 0.60)) return { type: 'call' };
             return giveUp();
           }
-          if (ratio >= 1.12 && canRaiseNow()) return doOpen(3.5);
-          if (ratio >= 0.82) return { type: 'call' };
+          if (ratio >= 0.95 && canRaiseNow()) return doOpen(3.5);
+          if (ratio >= 0.65) return { type: 'call' };
           if (pos === 'late' && potOdds <= 0.10) return { type: 'call' };
           return giveUp();
         }
         default: { // gto
           if (facingRaise) {
-            if (ratio >= 2.05 && canRaiseNow()) return do3Bet(3);
-            if (ratio >= 1.62) return { type: 'call' };
-            if (potOdds <= 0.24 && ratio >= 1.38) return { type: 'call' };
+            if (ratio >= 1.80 && canRaiseNow()) return do3Bet(3);
+            if (ratio >= 1.30) return { type: 'call' };
+            if (potOdds <= 0.24 && ratio >= 1.10) return { type: 'call' };
             return giveUp();
           }
           if (ratio >= openTh && canRaiseNow()) return doOpen(3);
-          if (ratio >= openTh - 0.25) return { type: 'call' };
-          if (potOdds <= 0.20 && ratio >= 1.15) return { type: 'call' };
+          if (ratio >= openTh - 0.35) return { type: 'call' };
+          if (potOdds <= 0.20 && ratio >= 0.95) return { type: 'call' };
           return giveUp();
         }
       }
