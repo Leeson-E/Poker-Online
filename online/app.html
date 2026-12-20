@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link id="pk-css" rel="stylesheet" href="table.css?v=19">
+<link id="pk-css" rel="stylesheet" href="table.css?v=20">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -218,7 +218,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.26 · 偷鸡判定修正 + 8项成就全桌广播</div>
+<div class="ver">v0.27 · 离桌筹码退回仓库 + 修复筹码脱节</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -483,7 +483,7 @@
       '<div class="card">' +
       '<h1>和朋友开一桌</h1>' +
       stamp +
-      '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离房 30 分钟内回同一个房间，筹码原样保留。</p>' +
+      '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离桌后桌面剩余筹码退回线上仓库。</p>' +
       (mine ? '<div class="hint" style="margin:0 0 16px">你还在房间 <b style="color:var(--gold)">' + mine.room_code + '</b> 的 ' + mine.seat_no + ' 号位，桌面 ' + money(mine.chips) + '。</div>' : '') +
       '<div class="row" style="margin-bottom:16px">' +
       '<button class="primary" id="btnCreate">创建房间</button>' +
@@ -747,7 +747,7 @@
         '<b style="color:var(--gold)">你这桌只剩 ' + money(mySeat.chips) + '</b><br>' +
         (topUpAmt > 0
           ? '可以从线上仓库补 ' + money(topUpAmt) + '，补完就能继续开局。'
-          : '仓库已经空了：每天签到 +2,000，或等暂存筹码到期结算。') +
+          : '仓库已经空了：每天签到 +2,000。') +
         '</div>';
     }
 
@@ -788,7 +788,7 @@
       '</div>' +
       '<div class="hint">你的桌面筹码：<b style="color:var(--gold)">' + (mySeat ? money(mySeat.chips) : '未入座') +
       '</b>　·　线上仓库：<b style="color:var(--gold)">' + money(profile.bankroll) +
-      '</b><br>桌面低于 ' + money(BUYIN) + ' 会自动从仓库补满；离房后 30 分钟内回同一房间，筹码原样保留。</div>' +
+      '</b><br>桌面低于 ' + money(BUYIN) + ' 会自动从仓库补满；离桌后桌面剩余筹码退回线上仓库。</div>' +
       '</div>';
 
     $('btnLeave').onclick = leaveRoom;
@@ -851,8 +851,21 @@
     await refreshRoom(); renderRoom();
   }
 
+  // 把牌桌本地当前桌面剩余筹码同步回座位表（离桌/补注前调用），保证座位表 chips 是真实桌面值
+  async function syncMySeatChips() {
+    var snap = (window.Table && Table.snap) ? Table.snap() : null;
+    if (!snap || snap.me < 0 || !snap.seats[snap.me]) return;
+    var chips = Math.max(0, Number(snap.seats[snap.me].chips) || 0);
+    var seat = (seats || []).filter(function (s) { return s.profile_id === profile.id; })[0];
+    if (!seat) return;
+    await sb.from('seats').update({ chips: chips }).eq('room_code', curCode).eq('seat_no', seat.seat_no);
+    seat.chips = chips;
+  }
+
   async function leaveRoom() {
     if (!needOnline()) return;
+    // 离桌前把本地当前桌面剩余筹码写回座位表，避免赢款/输款与座位表脱节
+    try { await syncMySeatChips(); } catch (e) {}
     var t = await sb.rpc('leave_seat', { p_code: curCode });
     if (!t.error) {
       var row = Array.isArray(t.data) ? t.data[0] : t.data;
@@ -1414,6 +1427,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=27"></script>
+<script src="table.js?v=28"></script>
 </body>
 </html>
