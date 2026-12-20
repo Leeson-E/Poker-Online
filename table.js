@@ -38,8 +38,7 @@
     timeouts: {},         // 座位号 → 连续超时次数
     kickSeats: {},        // 待踢出的座位号（手牌结束那一刻统一执行）
     confirmLeave: false,  // 「离开房间」确认框是否打开
-    achvSeen: {},        // 全桌成就广播去重：handNo_seatNo_id
-    shown: {}            // 局后主动亮牌：seatNo → [{r,s}]，换一手清空
+    achvSeen: {}          // 全桌成就广播去重：handNo_seatNo_id
   };
 
   var BUYIN = 2000;       // 一桌带入额，也是每局开始前要补到的目标
@@ -59,7 +58,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=21';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=22';
     document.head.appendChild(l);
   }
 
@@ -142,7 +141,6 @@
     T.pub.on('broadcast', { event: 'kicked' }, function (m) { onKicked(m.payload); });
     T.pub.on('broadcast', { event: 'autoout' }, function (m) { onAutoOut(m.payload); });
     T.pub.on('broadcast', { event: 'achv' }, function (m) { onRemoteAchv(m.payload); });
-    T.pub.on('broadcast', { event: 'showhand' }, function (m) { onRemoteShow(m.payload); });
     await T.pub.subscribe();
 
     if (T.mySeatNo) {
@@ -1056,22 +1054,6 @@
     }
   }
 
-  // 局后主动亮牌：记录同桌某人亮出的 1~2 张，刷新展示
-  function onRemoteShow(p) {
-    if (!p || !p.seatNo) return;
-    if (!T.shown) T.shown = {};
-    T.shown[p.seatNo] = raw(p.cards || []);
-    if (T.snap) render();
-  }
-  // 本机把自己当前选择亮出的牌广播给同桌（self:false 时自己靠本地 T.shown 记录）
-  function sendShow(cards) {
-    if (!T.pub) return;
-    T.pub.send({
-      type: 'broadcast', event: 'showhand',
-      payload: { seatNo: T.mySeatNo, handNo: T.snap ? T.snap.handNo : 0, cards: raw(cards || []) }
-    });
-  }
-
   function onState(payload) {
     if (!payload) return;
     if (!T.active) {
@@ -1139,7 +1121,6 @@
     if (T.pub) return;
     T.pub = sb().channel('game:' + T.code, { config: { broadcast: { self: false } } });
     T.pub.on('broadcast', { event: 'state' }, function (m) { onState(m.payload); });
-    T.pub.on('broadcast', { event: 'showhand' }, function (m) { onRemoteShow(m.payload); });
     T.pub.on('broadcast', { event: 'closed' }, function () { onClosed(); });
     await T.pub.subscribe();
   }
@@ -1197,21 +1178,13 @@
     var hand = '';
     if (hasCards) {
       var mine = (T.bestHole && T.bestHole[me]) || null;
-      var shownArr = (T.shown && T.shown[T.mySeatNo]) || [];
-      var shownKeys = {};
-      shownArr.forEach(function (c) { shownKeys[c.r + c.s] = true; });
-      var canShow = !!snap.ended;   // 局后可点牌亮出/收回
-      hand = '<div class="pk-myhand' + (folded ? ' folded-hand' : '') + '">' + s.cards.map(function (c, idx) {
+      hand = '<div class="pk-myhand' + (folded ? ' folded-hand' : '') + '">' + s.cards.map(function (c) {
         var key = c.r + c.s;
-        var isShown = !!shownKeys[key];
         var extra = [];
         if (s.win) extra.push('win');
         if (mine && mine[key]) extra.push('best');
-        if (isShown) extra.push('shown');
-        else if (folded) extra.push('folded-dim');
-        else if (canShow) extra.push('dim-wait');
-        var click = canShow ? ' data-show="' + idx + '"' : '';
-        return '<div class="pcard-slot"' + click + '>' + pcard(c, true, extra.join(' ')) + '</div>';
+        if (folded) extra.push('folded-dim');
+        return pcard(c, true, extra.join(' '));
       }).join('') + '</div>';
     }
 
@@ -1292,7 +1265,6 @@
       T.dealtKeys = {};
       T.outsCache = null;
       T.outsAnimated = {};
-      T.shown = {};
     }
 
     // 多条线共享的公共牌前缀长度：这些牌只静态展示，不重播发牌动画
@@ -1385,18 +1357,9 @@
         (s.folded ? ' fold' : '') + (s.allIn ? ' allin' : '') + (isPending ? ' pending' : '');
 
       var showCards = (s.cards && s.cards.length) ? (i === me || snap.showdown) : false;
-      var seatNo = snap.map[i];
-      var showArr = (T.shown && T.shown[seatNo]) || [];
       var cardsHtml = '';
       if (i !== me) {
-        if (showArr.length) {
-          // 局后主动亮出的牌：正面、放大、正常亮度
-          cardsHtml = '<div class="pk-cards shown-cards">' + showArr.map(function (c) {
-            var extra = ['shown'];
-            if (bestHole[i] && bestHole[i][c.r + c.s]) extra.push('best');
-            return pcard(c, true, extra.join(' '));
-          }).join('') + '</div>';
-        } else if (s.cards && s.cards.length) {
+        if (s.cards && s.cards.length) {
           cardsHtml = '<div class="pk-cards">' + s.cards.map(function (c) {
             var extra = [];
             if (showCards && s.win) extra.push('win');
@@ -1736,22 +1699,6 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-runvote]'), function (b) {
       b.onclick = function () { sendRunVote(b.getAttribute('data-runvote') === '1'); };
     });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (slot) {
-      slot.onclick = function () {
-        if (!T.snap || T.snap.me < 0) return;
-        var my = T.snap.seats[T.snap.me];
-        if (!my || !my.cards || !my.cards.length) return;
-        var idx = +slot.getAttribute('data-show');
-        var c = my.cards[idx]; if (!c) return;
-        var arr = (T.shown && T.shown[T.mySeatNo]) ? T.shown[T.mySeatNo].slice() : [];
-        var key = c.r + c.s;
-        var ki = arr.findIndex(function (x) { return x.r + x.s === key; });
-        if (ki >= 0) arr.splice(ki, 1); else arr.push(c);
-        T.shown[T.mySeatNo] = arr;
-        sendShow(arr);
-        render();
-      };
-    });
     var f = $('pkFold'); if (f) f.onclick = function () { doAction({ type: 'fold' }); };
     var ck = $('pkCheck'); if (ck) ck.onclick = function () { doAction({ type: 'check' }); };
     var cl = $('pkCall'); if (cl) cl.onclick = function () { doAction({ type: 'call' }); };
@@ -1982,7 +1929,6 @@
     T.runView = -1; T.runStage = -1; T.viewBoard = null; T.bestSeats = null;
     T.confirmLeave = false; T.timeouts = {}; T.kickSeats = {};
     T.achvSeen = {};
-    T.shown = {};
     document.body.classList.remove('pk-full');
   }
 
