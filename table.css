@@ -394,7 +394,6 @@
   .pk-seat:not(.fold) .pcard.back { display: none; }
   .pk-seat.me { top: 64% !important; }
   .pk-mycards .pcard { width: 38px; height: 53px; --rk: 16px; --pip: 22px; }
-  .pk-mycards .pcard.shown { width: 42px; height: 58px; --rk: 18px; --pip: 24px; }
   .pk-bar-r .pk-raise input[type=range] { width: min(78px, 20vw); }
   .pk-bar-r .pk-raise .val { min-width: 36px; font-size: 12px; }
   .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10px; }
@@ -533,20 +532,8 @@ body.pk-full main > .card {
 .pk-seat.fold .pk-cards .pcard { width: 20px; height: 28px; --rk: 8px; --pip: 11px; }
 .pk-seat.fold .pk-dealer { filter: grayscale(1); opacity: .55; }
 
-/* 局后主动亮出的牌：翻面、正常亮度、比普通手牌大一圈 */
-.pk-cards.shown-cards .pcard.shown,
-.pk-myhand .pcard.shown {
-  width: 50px; height: 70px; --rk: 22px; --pip: 30px;
-  opacity: 1; filter: none;
-  box-shadow: 0 0 0 2px #ecc777, 0 0 14px rgba(236, 199, 119, .55);
-  background: linear-gradient(170deg, #fffef6, #f3ecd6);
-}
-/* 本人手牌：弃牌后保留小暗牌；局后尚未亮出的牌稍暗，可点击 */
+/* 本人弃牌后手牌保留为小暗牌，不收起 */
 .pk-myhand.folded-hand .pcard.folded-dim { opacity: .35; filter: grayscale(1); width: 34px; height: 47px; --rk: 14px; --pip: 19px; }
-.pk-myhand .pcard.dim-wait { opacity: .55; }
-.pcard-slot { display: inline-flex; }
-.pcard-slot[data-show] { cursor: pointer; }
-.pcard-slot[data-show]:hover .pcard { transform: translateY(-3px); }
 
 /* 未弃牌且正在行动的座位再亮一点，和弃牌形成对比 */
 .pk-seat.act .pk-avatar { filter: none; }
