@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link id="pk-css" rel="stylesheet" href="table.css?v=22">
+<link id="pk-css" rel="stylesheet" href="table.css?v=23">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -218,7 +218,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.30 · 移除主动亮牌 · 弃牌暗态保留</div>
+<div class="ver">v0.31 · 补AI防重 · 弃牌暗态 · 投票一致 · 最大牌缩放间距</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -335,7 +335,7 @@
 
   window.__sb = sb;
   var profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
-  var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0;
+  var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0, fillingAi = false;
   /* v0.16：满桌时先进来观战，等下一局把 AI 换下去补位 */
   var spectator = false, waitTimer = null, waitSeen = {};
   var offline = false;
@@ -837,18 +837,38 @@
   }
 
   async function fillAi() {
-    var used = seats.map(function (s) { return s.seat_no; });
-    var free = 0;
-    for (var i = 1; i <= SEATS; i++) if (used.indexOf(i) < 0) { free = i; break; }
-    if (!free) { toast('已经满桌了'); return; }
-    var pool = ['臧书奴', '谭轩', 'JJE', '布兰妮', 'Dwan', 'Elton'];
-    var taken = seats.map(function (s) { return s.nickname; });
-    var name = pool.filter(function (n) { return taken.indexOf(n) < 0; })[0] || ('AI' + free);
-    var r = await sb.from('seats').insert({
-      room_code: curCode, seat_no: free, nickname: name, is_host: false, is_ai: true, chips: BUYIN, online: true
-    });
-    if (r.error) { toast('补 AI 失败：' + r.error.message); return; }
-    await refreshRoom(); renderRoom();
+    if (fillingAi) return;
+    var btn = $('btnFill');
+    if (btn) btn.disabled = true;
+    fillingAi = true;
+    try {
+      // 先重新拉最新座位，避免基于过期列表在同一个空位上重复插入
+      var fresh = await sb.from('seats').select('seat_no,nickname').eq('room_code', curCode);
+      if (fresh.error) { toast('补 AI 失败：' + fresh.error.message); return; }
+      var used = (fresh.data || []).map(function (s) { return s.seat_no; });
+      var free = 0;
+      for (var i = 1; i <= SEATS; i++) if (used.indexOf(i) < 0) { free = i; break; }
+      if (!free) { toast('已经满桌了'); return; }
+      var pool = ['臧书奴', '谭轩', 'JJE', '布兰妮', 'Dwan', 'Elton'];
+      var taken = (fresh.data || []).map(function (s) { return s.nickname; });
+      var name = pool.filter(function (n) { return taken.indexOf(n) < 0; })[0] || ('AI' + free);
+      var r = await sb.from('seats').insert({
+        room_code: curCode, seat_no: free, nickname: name, is_host: false, is_ai: true, chips: BUYIN, online: true
+      });
+      if (r.error) {
+        // 并发/已被占同一座位：刷新座位列表即可，不弹唯一约束报错
+        if (r.error.code === '23505' || /unique constraint|seats_pkey/i.test(r.error.message || '')) {
+          await refreshRoom(); renderRoom();
+          toast('座位刚被占用，已刷新');
+          return;
+        }
+        toast('补 AI 失败：' + r.error.message); return;
+      }
+      await refreshRoom(); renderRoom();
+    } finally {
+      fillingAi = false;
+      if (btn) btn.disabled = false;
+    }
   }
 
   // 把牌桌本地当前桌面剩余筹码同步回座位表（离桌/补注前调用），保证座位表 chips 是真实桌面值
@@ -1427,6 +1447,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=31"></script>
+<script src="table.js?v=32"></script>
 </body>
 </html>
