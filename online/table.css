@@ -56,7 +56,7 @@
 
 /* 公共牌 */
 .pk-board {
-  position: absolute; left: 50%; top: 45%;
+  position: absolute; left: 50%; top: 42%;
   transform: translate(-50%, -50%);
   display: flex; gap: 6px; z-index: 4;
 }
@@ -532,8 +532,21 @@ body.pk-full main > .card {
 .pk-seat.fold .pk-cards .pcard { width: 20px; height: 28px; --rk: 8px; --pip: 11px; }
 .pk-seat.fold .pk-dealer { filter: grayscale(1); opacity: .55; }
 
-/* 本人弃牌后手牌保留为小暗牌，不收起 */
-.pk-myhand.folded-hand .pcard.folded-dim { opacity: .35; filter: grayscale(1); width: 34px; height: 47px; --rk: 14px; --pip: 19px; }
+/* 本人弃牌后手牌保留为小暗牌：缩小、灰度、显式压成暗灰，红黑不再刺眼可辨 */
+.pk-mycards .pcard.folded-dim,
+.pk-myhand.folded-hand .pcard.folded-dim {
+  width: 32px; height: 45px; --rk: 13px; --pip: 18px;
+  opacity: .38; filter: grayscale(1);
+  transform: none; box-shadow: none;
+  background: linear-gradient(170deg, #d7d7d0, #c2c2bb);
+  color: #5c625e;
+}
+.pk-mycards .pcard.folded-dim.red,
+.pk-myhand.folded-hand .pcard.folded-dim.red { color: #5c625e; }
+.pk-mycards .pcard.folded-dim.win,
+.pk-myhand.folded-hand .pcard.folded-dim.win { box-shadow: none; }
+.pk-mycards .pcard.folded-dim.best,
+.pk-myhand.folded-hand .pcard.folded-dim.best { transform: none; box-shadow: none; }
 
 /* 未弃牌且正在行动的座位再亮一点，和弃牌形成对比 */
 .pk-seat.act .pk-avatar { filter: none; }
@@ -578,10 +591,10 @@ body.pk-full main > .card {
 /* 最大组合的牌放大 + 金光（公共牌、座位手牌、自己的手牌都走这套） */
 .pk-stage .pk-board .pcard.best,
 .pcard.best{
-  transform: scale(1.2); z-index: 9;
-  box-shadow: 0 0 0 2px #ffd76a, 0 0 26px rgba(255, 186, 60, 1), 0 8px 18px rgba(0, 0, 0, .6);
+  transform: scale(1.1); z-index: 9;
+  box-shadow: 0 0 0 2px #ffd76a, 0 0 20px rgba(255, 186, 60, .85), 0 6px 14px rgba(0, 0, 0, .6);
 }
-.pk-seat .pcard.best{ transform: scale(1.26); }
+.pk-seat .pcard.best{ transform: scale(1.12); }
 .pk-seat.bestwin .nm{ color: #ffd97a; }
 /* 自己的手牌不再整块发光：只让真正进了最大五张的那张亮（.pcard.best 自己那套） */
 @media (max-height: 420px){
