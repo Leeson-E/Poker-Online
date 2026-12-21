@@ -300,6 +300,7 @@
   .pk-raise { margin-top: 4px; }
   .pk-mycards { margin: 0 0 2px; }
   .pk-mycards .pcard { width: 34px; height: 47px; --rk: 15px; --pip: 20px; }
+  .pk-myhand.folded-hand .pcard.folded-dim { width: 27px; height: 38px; --rk: 11px; --pip: 15px; }
   .pk-mycards .hand { font-size: 12px; }
   .pk-mycards .eq { font-size: 11px; }
   .pk-wait { margin-top: 4px; }
@@ -314,6 +315,7 @@
   .pk-head button { padding: 3px 8px; font-size: 10.5px; }
   .pk-mycards { margin: 0; gap: 6px; }
   .pk-mycards .pcard { width: 30px; height: 41px; --rk: 13px; --pip: 18px; }
+  .pk-myhand.folded-hand .pcard.folded-dim { width: 24px; height: 33px; --rk: 10px; --pip: 13px; }
   .pk-mycards .hand { font-size: 11.5px; }
   .pk-mycards .eq { font-size: 11px; }
   .pk-acts { gap: 6px; margin-top: 3px; }
@@ -375,6 +377,7 @@
 @media (orientation: landscape) {
   .pk-stage .pk-mycards { bottom: 16px; }
   .pk-stage .pk-mycards .pcard { width: 27px; height: 37px; --rk: 11.5px; --pip: 16px; }
+  .pk-stage .pk-myhand.folded-hand .pcard.folded-dim { width: 21px; height: 29px; --rk: 9px; --pip: 12px; }
   /* 对手没翻牌时只留动作标签，不占牌桌空间；弃牌座位的小暗牌保留；摊牌后真实牌面照常显示 */
   .pk-seat:not(.fold) .pcard.back { display: none; }
   .pk-bar { gap: 7px; margin-top: 3px; padding-top: 3px; }
@@ -394,6 +397,7 @@
   .pk-seat:not(.fold) .pcard.back { display: none; }
   .pk-seat.me { top: 64% !important; }
   .pk-mycards .pcard { width: 38px; height: 53px; --rk: 16px; --pip: 22px; }
+  .pk-myhand.folded-hand .pcard.folded-dim { width: 29px; height: 41px; --rk: 11px; --pip: 16px; }
   .pk-bar-r .pk-raise input[type=range] { width: min(78px, 20vw); }
   .pk-bar-r .pk-raise .val { min-width: 36px; font-size: 12px; }
   .pk-bar-r .pk-raise .q { padding: 2px 5px; font-size: 10px; }
@@ -532,18 +536,16 @@ body.pk-full main > .card {
 .pk-seat.fold .pk-cards .pcard { width: 20px; height: 28px; --rk: 8px; --pip: 11px; }
 .pk-seat.fold .pk-dealer { filter: grayscale(1); opacity: .55; }
 
-/* 本人弃牌后手牌保留为小暗牌：整体缩到比正常小一档，只降低亮度，红黑颜色保留不变 */
+/* 本人弃牌后手牌：占位同步缩小一档，牌之间的 gap 空隙保持不变；只变暗，红黑颜色保留 */
 .pk-mycards .pcard.folded-dim,
 .pk-myhand.folded-hand .pcard.folded-dim {
-  opacity: .4;
-  transform: scale(.72);
-  box-shadow: none;
-  filter: none;
+  width: 34px; height: 47px; --rk: 13px; --pip: 18px;
+  opacity: .4; box-shadow: none;
 }
 .pk-mycards .pcard.folded-dim.win,
 .pk-myhand.folded-hand .pcard.folded-dim.win { box-shadow: none; }
 .pk-mycards .pcard.folded-dim.best,
-.pk-myhand.folded-hand .pcard.folded-dim.best { transform: scale(.72); box-shadow: none; }
+.pk-myhand.folded-hand .pcard.folded-dim.best { transform: none; box-shadow: none; }
 
 /* 未弃牌且正在行动的座位再亮一点，和弃牌形成对比 */
 .pk-seat.act .pk-avatar { filter: none; }
