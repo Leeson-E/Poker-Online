@@ -58,7 +58,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=22';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=23';
     document.head.appendChild(l);
   }
 
@@ -516,7 +516,9 @@
           setTimeout(function () {
             if (T.nego !== ng || ng.phase !== 'vote') return;
             if (Object.prototype.hasOwnProperty.call(ng.votes, s)) return;
-            ng.votes[s] = Math.random() < 0.68;
+            // AI 立场与自身偏好一致：提案次数等于自己偏好才同意，避免嘴上反对、稍后又选同一套
+            var pref = (ng.aiPref && ng.aiPref[s]) || 1;
+            ng.votes[s] = (pref === ng.n);
             pushAll();
             tryFinish();
           }, 700 + Math.random() * 900);
@@ -822,10 +824,12 @@
     h.ss.forEach(function (s) { if (!s.folded && s.cards && s.cards.length === 2) inPlay.push(s.seat); });
 
     var ng = { order: order, inPlay: inPlay, phase: 'propose', round: 0, proposer: order[0],
-      n: 0, voters: [], votes: {}, proposals: [], deadline: 0, timer: null,
+      n: 0, voters: [], votes: {}, proposals: [], aiPref: {}, deadline: 0, timer: null,
       pickResolve: null, voteResolve: null, checkVotes: null };
     T.nego = ng;
 
+    // 1) 先依次收集每个全下者的偏好（跑一次/两次），AI 偏好记下来，提案与投票都用它
+    var pref = {};
     for (var r = 0; r < order.length; r++) {
       var p = order[r];
       var voters = inPlay.filter(function (s) { return s !== p; });
@@ -839,24 +843,42 @@
         await sleep(900);
         if (!T.running) { T.nego = null; return 1; }
         n = aiPickRuns();
+        ng.aiPref[p] = n;
       } else {
         n = await waitNegoPick(15000);
       }
       if (!T.running) { T.nego = null; return 1; }
       n = Math.max(1, Math.min(3, Math.floor(n) || 1));
+      pref[p] = n;
       ng.proposals.push(n);
+    }
 
-      ng.phase = 'vote'; ng.n = n; ng.votes = {}; ng.deadline = Date.now() + 15000;
+    // 2) 偏好一致：全体选同一个次数，直接通过，不再走第二轮投票
+    var vals = order.map(function (s) { return pref[s]; });
+    var allSame = vals.every(function (v) { return v === vals[0]; });
+    if (allSame) {
+      T.table.log('发牌次数商定：发 ' + vals[0] + ' 次（全体一致）', 'street');
+      T.nego = null;
+      return vals[0];
+    }
+
+    // 3) 偏好有分歧：对各自偏好走一轮轮替投票，过半即通过，仍未过半再随机
+    for (var r2 = 0; r2 < order.length; r2++) {
+      var p2 = order[r2];
+      var n2 = pref[p2];
+      var voters2 = inPlay.filter(function (s) { return s !== p2; });
+      ng.phase = 'vote'; ng.round = r2; ng.proposer = p2; ng.n = n2;
+      ng.voters = voters2; ng.votes = {}; ng.deadline = Date.now() + 15000;
       pushAll();
       var res = await waitNegoVotes(15000);
-      if (!T.running) { T.nego = null; return n; }
+      if (!T.running) { T.nego = null; return n2; }
 
       if (res.total === 0 || res.agree * 2 > res.total) {
-        T.table.log('发牌次数商定：发 ' + n + ' 次（' + res.agree + '/' + res.total + ' 同意）', 'street');
+        T.table.log('发牌次数商定：发 ' + n2 + ' 次（' + res.agree + '/' + res.total + ' 同意）', 'street');
         T.nego = null;
-        return n;
+        return n2;
       }
-      T.table.log('发 ' + n + ' 次的提议没过半（' + res.agree + '/' + res.total + '），换下一位决定', 'muted');
+      T.table.log('发 ' + n2 + ' 次的提议没过半（' + res.agree + '/' + res.total + '），换下一位决定', 'muted');
     }
 
     var pick = ng.proposals.length ? ng.proposals[Math.floor(Math.random() * ng.proposals.length)] : 1;
@@ -1181,8 +1203,8 @@
       hand = '<div class="pk-myhand' + (folded ? ' folded-hand' : '') + '">' + s.cards.map(function (c) {
         var key = c.r + c.s;
         var extra = [];
-        if (s.win) extra.push('win');
-        if (mine && mine[key]) extra.push('best');
+        if (s.win && !folded) extra.push('win');
+        if (mine && mine[key] && !folded) extra.push('best');
         if (folded) extra.push('folded-dim');
         return pcard(c, true, extra.join(' '));
       }).join('') + '</div>';
@@ -1825,8 +1847,8 @@
     var title = '', sub = '', btns = '';
     if (r.phase === 'propose') {
       if (r.canPropose) {
-        title = '你先全下了，由你决定发几次';
-        sub = '其他人会投票，<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不选则随机';
+        title = '你先全下了，由你选择跑几次';
+        sub = '大家选得一样就直接按这个来；<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不选则随机';
         btns = '<button class="primary" data-run="1">发 1 次</button>' +
           '<button data-run="2">发 2 次</button>' +
           '<button data-run="3">发 3 次</button>';
