@@ -18,6 +18,7 @@
     nego: null, runTick: null,
     equity: null, eqKey: '',
     bust: false, refilling: false,
+    preHand: false,       // 处于下一局开始前的补注等待阶段（看完底牌、尚未发新一手）
     /* v0.11 新增 */
     skipSeats: {},        // 主动离桌、但从牌局里还没摘掉的座位
     topupHand: -1,        // 已经处理过补筹码弹窗的手数，避免每帧重复弹
@@ -231,7 +232,9 @@
             break;
           }
           // 每局开始前：1~1999 自动从仓库补满（短等广播）；0 筹码弹窗等本人确认，桌面显示“补注中”
+          T.preHand = true;
           await waitBeforeHand();
+          T.preHand = false;
           if (!T.running) break;
           t.startHand();
           // 已经主动离桌的人，这一手直接算弃牌，不再占行动位
@@ -921,6 +924,7 @@
         try { return t.potBreakdown().map(function (p) { return { label: p.label, amount: p.amount, kind: p.kind }; }); } catch (e) { return []; }
       })(),
       ended: !!(h && h.ended),
+      preHand: !!T.preHand,
       toAct: h ? h.nextToAct : -1,
       awaitRun: !!(h && h.awaitRunChoice),
       button: t.buttonIndex,
@@ -1608,7 +1612,8 @@
     // ---- 每局开始前：筹码为 0 才弹窗，补满继续 / 不补离桌；1~1999 已自动补 ----
     // 「离开房间」确认框优先，别两个弹窗叠在一起
     var topupModal = '';
-    if (!T.confirmLeave && snap.ended && myS && myS.chips <= 0 && T.topupHand !== snap.handNo) {
+    // 0 筹码弹窗只在下一局开始前的等待阶段弹，本局结束看底牌期间不挡
+    if (!T.confirmLeave && snap.preHand && myS && myS.chips <= 0 && T.topupHand !== snap.handNo) {
       topupModal = topupModalHtml(myS);
       noteHtml = '筹码已输光：补注后继续，不补则离桌';
     } else if (!T.confirmLeave && snap.ended && myS && myS.chips > 0 && myS.chips < BUYIN) {
@@ -1905,7 +1910,7 @@
     } catch (e) { console.warn('[table] sync chips', e); }
 
     if (T.pub) T.pub.send({ type: 'broadcast', event: 'closed', payload: {} });
-    T.active = false; T.snap = null; T.table = null; T.bust = false;
+    T.active = false; T.snap = null; T.table = null; T.bust = false; T.preHand = false;
     closeChannels();
     document.body.classList.remove('pk-full');
     toast('牌局结束，筹码已写回座位');
