@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link id="pk-css" rel="stylesheet" href="table.css?v=26">
+<link id="pk-css" rel="stylesheet" href="table.css?v=27">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -64,6 +64,22 @@
   .badge.ai{color:#7fb7ff}
   .badge.off{color:#c98}
   .hint{font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7}
+
+  /* ---- 首页双栏：左侧开局/加入，右侧资产排行榜 ---- */
+  .home-grid{display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; align-items:start}
+  .home-rank .rank-h{display:flex; align-items:baseline; gap:8px; margin-bottom:12px}
+  .home-rank .rank-h b{font-size:15px}
+  .rank-sub{font-size:11px; color:var(--muted)}
+  .rank-list{display:flex; flex-direction:column; gap:6px; max-height:46vh; overflow-y:auto}
+  .rank-row{display:grid; grid-template-columns:26px minmax(0,1fr) auto; gap:8px; align-items:center;
+    padding:7px 8px; border-radius:10px; background:rgba(0,0,0,.22); font-size:13px}
+  .rank-row.me{border:1px solid rgba(236,199,119,.5); background:rgba(236,199,119,.1)}
+  .rank-no{font-weight:700; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums}
+  .rank-no.top{color:var(--gold)}
+  .rank-nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .rank-amt{color:#cfe6d8; font-variant-numeric:tabular-nums}
+  .rank-empty{font-size:12px; color:var(--muted); text-align:center; padding:18px 0}
+  @media (max-width:720px){ .home-grid{grid-template-columns:1fr} }
   .toast{position:fixed; left:50%; bottom:34px; transform:translateX(-50%) translateY(10px);
     background:rgba(8,26,19,.96); border:1px solid var(--line); color:var(--ink);
     padding:10px 18px; border-radius:10px; opacity:0; pointer-events:none; transition:.22s; z-index:50;
@@ -218,7 +234,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.36 · 左下角显示自己牌型提示</div>
+<div class="ver">v0.37 · 首页双栏 + 资产排行榜</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -480,7 +496,8 @@
       ? '<div class="hint" style="margin:0 0 14px;color:#e0a35c">离线中，下面显示的是本机上存的上次数据' + (ck && ck.t ? '（' + hmTime(ck.t) + ' 同步）' : '') + '。联网后刷新就是最新的。</div>'
       : '';
     $v.innerHTML =
-      '<div class="card">' +
+      '<div class="home-grid">' +
+      '<div class="card home-main">' +
       '<h1>和朋友开一桌</h1>' +
       stamp +
       '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离桌后桌面剩余筹码退回线上仓库。</p>' +
@@ -495,12 +512,44 @@
       '<button id="btnJoin">进入</button>' +
       '</div>' +
       '<div class="hint">房间码发给朋友，他们在自己电脑或手机上输入就能坐同一桌，实时同步；房间里点「复制邀请链接」，手机点开链接直接进桌。</div>' +
+      '</div>' +
+      '<aside class="card home-rank">' +
+      '<div class="rank-h"><b>资产排行榜</b><span class="rank-sub">真人玩家 · 按仓库资产</span></div>' +
+      '<div class="rank-list" id="rankList">加载中…</div>' +
+      '</aside>' +
       '</div>';
 
     $('btnCreate').onclick = createRoom;
     var bc = $('btnBack'); if (bc) bc.onclick = function () { enterRoom(mine.room_code); };
     $('btnJoin').onclick = joinRoom;
     $('inpCode').onkeydown = function (e) { if (e.key === 'Enter') joinRoom(); };
+    loadRanking();
+  }
+
+  /* ---------- 资产排行榜：profiles 全是真人存档（AI 只存在于座位表，不写 profiles） ---------- */
+  async function loadRanking() {
+    var el = $('rankList');
+    if (!el) return;
+    if (offline) { el.innerHTML = '<div class="rank-empty">离线中，无法加载排行</div>'; return; }
+    try {
+      var r = await withTimeout(sb.from('profiles')
+        .select('id,nickname,bankroll')
+        .order('bankroll', { desc: true })
+        .limit(20));
+      if (r.error) throw r.error;
+      var rows = (r.data || []).filter(function (p) { return p.bankroll != null; });
+      if (!rows.length) { el.innerHTML = '<div class="rank-empty">暂无存档玩家</div>'; return; }
+      el.innerHTML = rows.map(function (p, i) {
+        var me = p.id === profile.id;
+        var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+        return '<div class="rank-row' + (me ? ' me' : '') + '">' +
+          '<span class="rank-no' + (i < 3 ? ' top' : '') + '">' + medal + '</span>' +
+          '<span class="rank-nm">' + esc(p.nickname || '玩家') + (me ? '（我）' : '') + '</span>' +
+          '<span class="rank-amt">' + money(p.bankroll) + '</span></div>';
+      }).join('');
+    } catch (e) {
+      el.innerHTML = '<div class="rank-empty">排行加载失败：' + esc(e.message || '网络错误') + '</div>';
+    }
   }
 
   async function createRoom() {
@@ -1447,6 +1496,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=35"></script>
+<script src="table.js?v=36"></script>
 </body>
 </html>
