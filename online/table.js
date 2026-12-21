@@ -59,7 +59,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=25';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=26';
     document.head.appendChild(l);
   }
 
@@ -1207,15 +1207,19 @@
     if (me < 0 || !snap.seats[me]) return '';
     var s = snap.seats[me];
     if (!s.cards || s.cards.length !== 2) return '';
-    var t = s.handText || '';
-    if (!t) {
-      try {
-        var board = (T.viewBoard && T.viewBoard.length >= 3) ? T.viewBoard : (snap.board || []);
-        var all = s.cards.concat(board);
-        if (all.length >= 5) t = P.describeHand(P.eval7(all));
-      } catch (e) { t = ''; }
+    // 翻牌前也把两张底牌列出来；公共牌满 3 张后再补当前最大成牌描述（对齐单机版）
+    var txt = '手牌 ' + P.cardsText(s.cards);
+    var board = (T.viewBoard && T.viewBoard.length >= 3) ? T.viewBoard : (snap.board || []);
+    if (board.length >= 3) {
+      var t = s.handText || '';
+      if (!t) {
+        try {
+          t = P.describeHand(P.eval7(s.cards.concat(board)));
+        } catch (e) { t = ''; }
+      }
+      if (t) txt += ' · ' + t;
     }
-    return t;
+    return txt;
   }
 
   /* ---------------- 上方中间的读秒 ---------------- */
@@ -1605,7 +1609,7 @@
       var ht = myHandText(snap);
       barLeft = '<div class="nb">' + esc(myS.name || '') + '</div>' +
         '<div class="nl">筹码 ' + money(myS.chips) + '</div>' +
-        (ht && !myS.folded ? '<div class="nl hand">手牌 ' + esc(ht) + '</div>' : '') +
+        (ht && !myS.folded ? '<div class="nl hand">' + esc(ht) + '</div>' : '') +
         (eqTxt && !myS.folded ? '<div class="nl eq">' + eqTxt + '</div>' : '');
     }
 
