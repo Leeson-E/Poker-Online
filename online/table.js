@@ -828,8 +828,7 @@
       pickResolve: null, voteResolve: null, checkVotes: null };
     T.nego = ng;
 
-    // 1) 先依次收集每个全下者的偏好（跑一次/两次），AI 偏好记下来，提案与投票都用它
-    var pref = {};
+    // 按全下顺序依次提议：每人选好次数后由其余存活者投票，过半即通过，否则换下一位提议
     for (var r = 0; r < order.length; r++) {
       var p = order[r];
       var voters = inPlay.filter(function (s) { return s !== p; });
@@ -849,36 +848,22 @@
       }
       if (!T.running) { T.nego = null; return 1; }
       n = Math.max(1, Math.min(3, Math.floor(n) || 1));
-      pref[p] = n;
       ng.proposals.push(n);
-    }
 
-    // 2) 偏好一致：全体选同一个次数，直接通过，不再走第二轮投票
-    var vals = order.map(function (s) { return pref[s]; });
-    var allSame = vals.every(function (v) { return v === vals[0]; });
-    if (allSame) {
-      T.table.log('发牌次数商定：发 ' + vals[0] + ' 次（全体一致）', 'street');
-      T.nego = null;
-      return vals[0];
-    }
-
-    // 3) 偏好有分歧：对各自偏好走一轮轮替投票，过半即通过，仍未过半再随机
-    for (var r2 = 0; r2 < order.length; r2++) {
-      var p2 = order[r2];
-      var n2 = pref[p2];
-      var voters2 = inPlay.filter(function (s) { return s !== p2; });
-      ng.phase = 'vote'; ng.round = r2; ng.proposer = p2; ng.n = n2;
-      ng.voters = voters2; ng.votes = {}; ng.deadline = Date.now() + 15000;
+      ng.phase = 'vote'; ng.n = n; ng.votes = {}; ng.deadline = Date.now() + 15000;
       pushAll();
       var res = await waitNegoVotes(15000);
-      if (!T.running) { T.nego = null; return n2; }
+      if (!T.running) { T.nego = null; return n; }
 
-      if (res.total === 0 || res.agree * 2 > res.total) {
-        T.table.log('发牌次数商定：发 ' + n2 + ' 次（' + res.agree + '/' + res.total + ' 同意）', 'street');
+      // 提案人视为同意自己的提案：同意票 = 投票同意数 + 提案人，需超过存活总人数一半
+      var all = voters.length + 1;
+      var yes = res.agree + 1;
+      if (res.total === 0 || yes * 2 > all) {
+        T.table.log('发牌次数商定：发 ' + n + ' 次（' + yes + '/' + all + ' 同意）', 'street');
         T.nego = null;
-        return n2;
+        return n;
       }
-      T.table.log('发 ' + n2 + ' 次的提议没过半（' + res.agree + '/' + res.total + '），换下一位决定', 'muted');
+      T.table.log('发 ' + n + ' 次的提议没过半（' + yes + '/' + all + ' 同意），换下一位决定', 'muted');
     }
 
     var pick = ng.proposals.length ? ng.proposals[Math.floor(Math.random() * ng.proposals.length)] : 1;
@@ -1859,7 +1844,7 @@
     } else if (r.phase === 'vote') {
       if (r.canVote) {
         title = esc(r.proposerName) + ' 提议发 ' + r.n + ' 次';
-        sub = '同意人数需过半，<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不投视为不同意';
+        sub = '提案人算自己同意一票，同意需过半，<span id="pkRunLeft" data-left="' + r.left + '">' + r.left + ' 秒</span>内不投视为不同意';
         btns = '<button class="primary" data-runvote="1">同意</button><button data-runvote="0">不同意</button>';
       } else if (r.myVoted !== null) {
         title = '已投 ' + (r.myVoted ? '同意' : '不同意') + '（提议发 ' + r.n + ' 次）';
