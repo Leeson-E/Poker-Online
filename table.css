@@ -483,7 +483,7 @@ body.pk-full main > .card {
   }
   .pk-bar-l .nb { font-size: 10.5px; max-width: 66px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pk-bar-l .nl { font-size: 9.5px; white-space: nowrap; }
-  .pk-bar-l .nl.hand { display: none; }
+  .pk-bar-l .nl.hand { font-size: 9.5px; color: #ecc777; }
   .pk-bar-c { flex: 0 1 auto; min-width: 0; font-size: 10px; text-align: center; }
   .pk-bar-r { flex: 0 0 auto; flex-direction: row; align-items: center; gap: 5px; }
   .pk-bar-r .pk-raise { order: 1; gap: 4px; flex-wrap: nowrap; }
@@ -812,7 +812,7 @@ body.pk-full main > .card {
 @media (orientation: landscape) and (max-height: 430px){
   .pk-bar{ margin-top: 2px; padding-top: 3px; gap: 6px; }
   .pk-bar-l{ gap: 0; }
-  .pk-bar-l .nl.hand{ display: none; }
+  .pk-bar-l .nl.hand{ font-size: 9px; }
   .pk-mainacts button{ height: 26px; padding: 0 8px; font-size: 11px; }
   .pk-betrow{ gap: 3px; }
   .pk-betrow .q{ height: 20px; font-size: 10px; }
