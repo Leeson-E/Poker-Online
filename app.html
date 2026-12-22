@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.49 · 优化账号改名/登录报错提示</div>
+<div class="ver">v0.50 · 修复改名报错，重名提示正常</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -438,15 +438,16 @@
   /* 后端 / SDK 报错转成用户看得懂的中文 */
   function friendlyError(e, fallback) {
     if (!e) return fallback || '操作失败，请稍后再试';
-    var msg = (e.message || e.msg || (typeof e === 'string' ? e : '')).toString();
-    var code = (e.code || '').toString();
-    var details = (e.details || '').toString();
-    var blob = (msg + ' ' + details + ' ' + code).toLowerCase();
-    if (/could not find the function|42883|no function matches/.test(blob)) return '账号功能还没就绪，请先在数据库执行最新脚本';
-    if (/unique|already exists|23505|duplicate|violates unique/.test(blob)) return '这个用户名已经被别人占用了，换一个试试';
-    if (/network|failed to fetch|fetch\b|timeout|timed out|超时|断网|load failed/.test(blob)) return '网络不好，请稍后再试';
+    if (typeof e === 'string') e = { message: e };
+    var fields = ['message', 'msg', 'details', 'hint', 'name', 'error', 'context'];
+    var msg = fields.map(function (k) { return e[k] ? String(e[k]) : ''; }).join(' ');
+    var code = String(e.code || '');
+    var blob = (msg + ' ' + code).toLowerCase();
+    if (/network|failed to fetch|fetch\b|timeout|timed out|超时|断网|load failed|econn/.test(blob)) return '网络不好，请稍后再试';
     if (/jwt|token|unauthorized|401|登录已过期/.test(blob)) return '登录已过期，请退出后重新登录';
-    if (/[\u4e00-\u9fa5]/.test(msg)) return msg;
+    if (/unique|already exists|23505|duplicate|violates unique/.test(blob)) return '这个用户名已经被别人占用了，换一个试试';
+    if (/could not find the function|42883|no function matches|42702|ambiguous|could refer to|column reference|pl\/pgsql/.test(blob)) return '账号功能还没就绪，请先在数据库执行最新脚本';
+    if (/[\u4e00-\u9fa5]/.test(msg)) return msg.replace(/\s+/g, ' ').trim();
     return fallback || '操作失败，请稍后再试';
   }
   function todayCN() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }); }
@@ -1607,7 +1608,7 @@
     var r = await sb.rpc('rename_account', { p_profile_id: profile.id, p_new_name: n });
     if (r.error) { toast('改名失败：' + friendlyError(r.error, '请稍后再试')); return; }
     var row = Array.isArray(r.data) ? r.data[0] : r.data;
-    var newName = (row && row.name) || n;
+    var newName = (row && (row.ret_name || row.name)) || n;
     account.name = newName;
     CK.set('account', account);
     paintTop();
