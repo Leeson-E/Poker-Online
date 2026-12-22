@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.44 · 修复账号注册落库失败与提示被遮挡</div>
+<div class="ver">v0.45 · 修复注册后昵称不同步与榜单漏人</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -598,6 +598,7 @@
     try {
       var r = await withTimeout(sb.from('profiles')
         .select('id,nickname,bankroll,bound')
+        .eq('bound', true)
         .order('bankroll', { ascending: false })
         .limit(100));
       if (r.error) throw r.error;
@@ -1594,6 +1595,11 @@
   async function afterLogin() {
     await loadProfile();
     offline = false;
+    // 注册/绑定后，若昵称仍是匿名号（玩家\d+），同步为登录名
+    if (account && account.name && (!profile.nickname || ANON_NAME_RE.test(profile.nickname))) {
+      var u = await sb.from('profiles').update({ nickname: account.name }).eq('id', profile.id);
+      if (!u.error) { profile.nickname = account.name; CK.set('profile', { p: profile, t: Date.now() }); }
+    }
     var s = await sb.rpc('settle_my_stashes', { p_profile_id: profile.id });
     if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
     paintTop();
