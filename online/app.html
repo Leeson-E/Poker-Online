@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.46 · 未登录时入口显示「登录」</div>
+<div class="ver">v0.47 · 已登录改名改用应用内输入框</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -281,6 +281,18 @@
     <div class="tw-foot">
       <button class="primary" id="cfYes">确定</button>
       <button id="cfNo">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用输入框（改名等，替代原生 prompt，WebView 里可用） -->
+<div class="tw-wrap" id="cf2Wrap" style="z-index:90">
+  <div class="tw-box" style="width:min(360px,92vw)">
+    <div class="tw-h"><b id="cf2Title">输入</b></div>
+    <div class="row" style="margin-top:0"><div style="flex:1;min-width:150px"><input id="cf2Input" maxlength="16" autocomplete="off"></div></div>
+    <div class="tw-foot">
+      <button class="primary" id="cf2Yes">确定</button>
+      <button id="cf2No">取消</button>
     </div>
   </div>
 </div>
@@ -1043,6 +1055,28 @@
   };
   $('cfNo').onclick = function () { cfCb = null; $('cfWrap').classList.remove('show'); };
 
+  var cf2Cb = null;
+  function askInput(title, def, maxLen, onOk) {
+    $('cf2Title').textContent = title;
+    var inp = $('cf2Input');
+    inp.maxlength = maxLen || 16;
+    inp.value = def || '';
+    cf2Cb = onOk;
+    $('cf2Wrap').classList.add('show');
+    setTimeout(function () { inp.focus(); try { inp.select(); } catch (e) { } }, 60);
+  }
+  function cf2Close() { cf2Cb = null; $('cf2Wrap').classList.remove('show'); }
+  $('cf2Yes').onclick = function () {
+    var v = ($('cf2Input').value || '').trim();
+    if (!v) { toast('内容不能为空'); return; }
+    var f = cf2Cb; cf2Cb = null; $('cf2Wrap').classList.remove('show');
+    if (f) f(v);
+  };
+  $('cf2No').onclick = cf2Close;
+  $('cf2Input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('cf2Yes').click(); }
+  });
+
   /* ---------- 踢人（房主，开局前） ---------- */
   async function kickSeat(s) {
     var r = await sb.from('seats').delete().eq('room_code', curCode).eq('seat_no', s.seat_no);
@@ -1555,10 +1589,11 @@
     wrap.classList.add('show');
   }
 
-  async function editNick() {
-    var n = prompt('改个昵称（最多 8 个字）', profile.nickname);
-    if (n === null) return;
-    n = n.trim().slice(0, 8);
+  function editNick() {
+    askInput('改个昵称（最多 8 个字）', profile.nickname, 8, function (n) { saveNick(n); });
+  }
+  async function saveNick(n) {
+    n = (n || '').trim().slice(0, 8);
     if (!n) return;
     var r = await sb.from('profiles').update({ nickname: n }).eq('id', profile.id);
     if (r.error) { toast('改名失败：' + r.error.message); return; }
