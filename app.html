@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.40 · 用户名密码登录存档</div>
+<div class="ver">v0.41 · 缓存号先玩 · 改名绑账号</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -282,6 +282,15 @@
       <button class="primary" id="cfYes">确定</button>
       <button id="cfNo">取消</button>
     </div>
+  </div>
+</div>
+
+<!-- 账号：一键登录 / 注册（点昵称打开） -->
+<div class="tw-wrap" id="acWrap">
+  <div class="tw-box" style="width:min(380px,92vw)">
+    <div class="tw-h"><b id="acTitle">账号</b><div class="grow"></div><button id="acClose">关闭</button></div>
+    <div id="acBody"></div>
+    <div class="tw-foot" id="acFoot"></div>
   </div>
 </div>
 
@@ -456,10 +465,16 @@
       if (r.error) throw r.error;
     }
     var p = r.data;
+    p.bound = false;
     // 成就列（后端脚本执行后才有）：单独取，列还没加就忽略，不挡进入
     try {
       var a = await sb.from('profiles').select('achv').eq('id', p.id).maybeSingle();
       if (!a.error && a.data) p.achv = a.data.achv;
+    } catch (e) { }
+    // 绑定标记列（同上）：单独取，缺失则视为未绑定
+    try {
+      var b = await sb.from('profiles').select('bound').eq('id', p.id).maybeSingle();
+      if (!b.error && b.data) p.bound = b.data.bound === true;
     } catch (e) { }
     return p;
   }
@@ -486,6 +501,8 @@
   function paintTop() {
     $('bank').textContent = money(profile.bankroll);
     $('nickBtn').textContent = profile.nickname || '-';
+    var lo = $('btnLogout');
+    if (lo) lo.style.display = isBound() ? '' : 'none';
     var ot = $('offTag');
     if (ot) ot.style.display = offline ? '' : 'none';
     var done = profile.last_checkin === todayCN();
@@ -558,7 +575,7 @@
       '<div class="hint">房间码发给朋友，他们在自己电脑或手机上输入就能坐同一桌，实时同步；房间里点「复制邀请链接」，手机点开链接直接进桌。</div>' +
       '</div>' +
       '<aside class="home-rank">' +
-      '<div class="rank-h"><div><b>资产排行榜</b><span class="rank-sub">真人玩家 · 按仓库资产</span></div><span class="rank-total" id="rankTotal"></span></div>' +
+      '<div class="rank-h"><div><b>资产排行榜</b><span class="rank-sub">已绑定账号 · 按仓库资产</span></div><span class="rank-total" id="rankTotal"></span></div>' +
       '<div class="rank-list" id="rankList">加载中…</div>' +
       '</aside>' +
       '</div>' +
@@ -580,12 +597,14 @@
     if (offline) { el.innerHTML = '<div class="rank-empty">离线中，无法加载排行</div>'; return; }
     try {
       var r = await withTimeout(sb.from('profiles')
-        .select('id,nickname,bankroll,seats(profile_id)')
+        .select('id,nickname,bankroll,bound,seats(profile_id)')
         .order('bankroll', { desc: true })
         .limit(100));
       if (r.error) throw r.error;
       var rows = (r.data || []).filter(function (p) {
         if (p.bankroll == null) return false;
+        // 只统计已绑定用户名（注册/登录过）的玩家，纯缓存匿名号不上榜
+        if (p.bound !== true) return false;
         if (RANK_AI_NAMES[p.nickname]) return false;
         if (ANON_NAME_RE.test(p.nickname || '')) return false;
         return (p.seats || []).some(function (s) { return s.profile_id; });
@@ -1416,23 +1435,12 @@
   $('awClose').onclick = function () { $('awWrap').classList.remove('show'); };
 
 
-  /* ---------- 昵称 ---------- */
-  $('nickBtn').onclick = async function () {
-    var n = prompt('改个昵称（最多 8 个字）', profile.nickname);
-    if (n === null) return;
-    n = n.trim().slice(0, 8);
-    if (!n) return;
-    var r = await sb.from('profiles').update({ nickname: n }).eq('id', profile.id);
-    if (r.error) { toast('改名失败：' + r.error.message); return; }
-    await sb.from('seats').update({ nickname: n }).eq('profile_id', profile.id);
-    profile.nickname = n; paintTop();
-    toast('昵称已改成 ' + n);
-    if (view === 'room') { await refreshRoom(); renderRoom(); } else render();
-  };
-
+  /* ---------- 昵称 / 账号 ---------- */
+  $('nickBtn').onclick = openAccount;
   $('btnLogout').onclick = function () {
     askConfirm('退出登录', '退出后这台设备上的登录态会清除；下次用用户名和密码登录即可找回。', logout);
   };
+  $('acClose').onclick = closeAccount;
 
   $('btnCheckin').onclick = doCheckin;
 
@@ -1519,67 +1527,67 @@
     leaveRoom: leaveRoom
   };
 
-  /* ---------- 账号登录 / 注册 ---------- */
-  var authMode = 'login';
+  /* ---------- 账号：一键登录 / 注册（点昵称打开） ---------- */
+  function isBound() { return !!(account && account.profile_id) || profile.bound === true; }
 
-  function renderAuth() {
-    $v.innerHTML =
-      '<div class="card">' +
-      '<h1>登录 / 注册</h1>' +
-      '<p class="sub">用用户名和密码登录，清掉缓存后重新登录就能找回仓库资产和成就。</p>' +
-      '<div class="row" style="margin-bottom:14px">' +
-        '<button class="ghost" id="authTabLogin">登录</button>' +
-        '<button class="ghost" id="authTabReg">注册</button>' +
-      '</div>' +
-      '<div class="row"><div style="flex:1;min-width:160px"><input id="authName" maxlength="16" placeholder="用户名" autocomplete="username"></div></div>' +
-      '<div class="row"><div style="flex:1;min-width:160px"><input id="authPwd" type="password" maxlength="32" placeholder="密码" autocomplete="current-password"></div></div>' +
-      '<div class="row" id="authNickRow" style="display:none"><div style="flex:1;min-width:160px"><input id="authNick" maxlength="8" placeholder="昵称（最多 8 个字）"></div></div>' +
-      '<div class="row"><button class="primary" id="authSubmit">登录</button></div>' +
-      '<div class="hint">第一次玩？切到「注册」设个用户名和密码，资产存在自己账号里，换设备、清缓存都不怕。</div>' +
-      '</div>';
+  function closeAccount() { $('acWrap').classList.remove('show'); }
 
-    var tabL = $('authTabLogin'), tabR = $('authTabReg'), nickRow = $('authNickRow'), submit = $('authSubmit');
-    function sync() {
-      nickRow.style.display = authMode === 'register' ? '' : 'none';
-      submit.textContent = authMode === 'register' ? '注册' : '登录';
-      tabL.classList.toggle('primary', authMode === 'login');
-      tabR.classList.toggle('primary', authMode === 'register');
+  function openAccount() {
+    var wrap = $('acWrap'), body = $('acBody'), foot = $('acFoot');
+    if (isBound()) {
+      $('acTitle').textContent = '已绑定账号';
+      body.innerHTML =
+        '<div class="tw-tip" style="margin-top:0">当前账号：<b style="color:var(--gold)">' + esc(account.name || profile.nickname || '') + '</b></div>' +
+        '<div class="tw-tip" style="margin-top:8px">昵称：' + esc(profile.nickname || '') + '。退出后在这台设备上需重新输入用户名和密码登录。</div>';
+      foot.innerHTML = '<button id="acRename">改昵称</button><button class="primary" id="acLogout">退出登录</button>';
+      $('acRename').onclick = editNick;
+      $('acLogout').onclick = function () { closeAccount(); askConfirm('退出登录', '退出后这台设备上的登录态会清除；下次用用户名和密码登录即可找回。', logout); };
+    } else {
+      $('acTitle').textContent = '登录 / 注册';
+      body.innerHTML =
+        '<div class="tw-tip" style="margin-top:0">输入用户名和密码：已有账号直接登录；新用户名自动注册，把这份存档绑定到账号下，清缓存、换设备都能找回。</div>' +
+        '<div class="row" style="margin-top:10px"><div style="flex:1;min-width:150px"><input id="acName" maxlength="16" placeholder="用户名" autocomplete="username"></div></div>' +
+        '<div class="row" style="margin-top:9px"><div style="flex:1;min-width:150px"><input id="acPwd" type="password" maxlength="32" placeholder="密码" autocomplete="current-password"></div></div>';
+      foot.innerHTML = '<button class="primary" id="acSubmit">登录 / 注册</button>';
+      $('acSubmit').onclick = submitAccount;
     }
-    tabL.onclick = function () { authMode = 'login'; sync(); };
-    tabR.onclick = function () { authMode = 'register'; sync(); };
-    sync();
-    submit.onclick = submitAuth;
+    wrap.classList.add('show');
   }
 
-  async function submitAuth() {
-    var name = ($('authName').value || '').trim();
-    var pwd = $('authPwd').value || '';
+  async function editNick() {
+    var n = prompt('改个昵称（最多 8 个字）', profile.nickname);
+    if (n === null) return;
+    n = n.trim().slice(0, 8);
+    if (!n) return;
+    var r = await sb.from('profiles').update({ nickname: n }).eq('id', profile.id);
+    if (r.error) { toast('改名失败：' + r.error.message); return; }
+    await sb.from('seats').update({ nickname: n }).eq('profile_id', profile.id);
+    profile.nickname = n; paintTop();
+    toast('昵称已改成 ' + n);
+    if (view === 'room') { await refreshRoom(); renderRoom(); } else render();
+    openAccount();
+  }
+
+  async function submitAccount() {
+    var name = ($('acName').value || '').trim();
+    var pwd = $('acPwd').value || '';
     if (name.length < 2) { toast('用户名至少 2 个字'); return; }
     if (!pwd) { toast('请输入密码'); return; }
     var hash = await pwdHash(name, pwd);
     try {
-      if (authMode === 'login') {
-        var r = await sb.rpc('auth_login', { p_name: name, p_pwd: hash });
-        if (r.error) throw r.error;
-        var row = Array.isArray(r.data) ? r.data[0] : r.data;
-        if (!row) throw new Error('用户名或密码错误');
-        account = { name: name, profile_id: row.profile_id };
-        CK.set('account', account);
-      } else {
-        // 注册：把当前这台设备上的存档绑定到用户名
-        var u = await sb.auth.getUser();
-        var anonUid = u.data.user.id;
-        var p = await fetchProfileById(anonUid);
-        var nick = ($('authNick').value || '').trim() || p.nickname;
-        if (nick) await sb.from('profiles').update({ nickname: nick }).eq('id', p.id);
-        var reg = await sb.rpc('auth_register', { p_name: name, p_pwd: hash, p_profile_id: p.id });
-        if (reg.error) throw reg.error;
-        account = { name: name, profile_id: p.id };
-        CK.set('account', account);
-      }
+      var u = await sb.auth.getUser();
+      var anonUid = u.data.user.id;
+      var r = await sb.rpc('auth_connect', { p_name: name, p_pwd: hash, p_profile_id: anonUid });
+      if (r.error) throw r.error;
+      var row = Array.isArray(r.data) ? r.data[0] : r.data;
+      if (!row) throw new Error('登录失败，请重试');
+      account = { name: name, profile_id: row.profile_id };
+      CK.set('account', account);
+      closeAccount();
       await afterLogin();
+      toast(row.action === 'login' ? '登录成功' : '注册成功，已绑定账号');
     } catch (e) {
-      toast('登录失败：' + (e.message || e));
+      toast('失败：' + (e.message || e));
     }
   }
 
@@ -1598,8 +1606,9 @@
     CK.del('account'); CK.del('profile'); CK.del('lastroom');
     try { localStorage.removeItem(ACHV_KEY); } catch (e) { }
     account = null;
-    profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
-    renderAuth();
+    profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0, bound: false };
+    paintTop();
+    renderHome();
   }
 
   /* ---------- 启动 ---------- */
@@ -1609,9 +1618,9 @@
   }
 
   (async function boot() {
-    // 已绑定账号：先用本机缓存把人名、仓库余额画出来，别等网络转圈
+    // 先用本机缓存把人名、仓库余额画出来，别等网络转圈；默认走本地缓存账号先玩
     var ck0 = CK.get('profile', null);
-    if (account && ck0 && ck0.p && ck0.p.id) {
+    if (ck0 && ck0.p && ck0.p.id) {
       profile = ck0.p;
       offline = true;
       paintTop();
@@ -1619,7 +1628,6 @@
     }
     try {
       await withTimeout(ensureAuth(), 12000);
-      if (!account) { renderAuth(); return; }
       await withTimeout(loadProfile(), 12000);
       offline = false;
       var s = await withTimeout(sb.rpc('settle_my_stashes'), 12000);
@@ -1634,7 +1642,7 @@
       }
       await renderHome();
     } catch (e) {
-      if (account && ck0 && ck0.p && ck0.p.id) {
+      if (ck0 && ck0.p && ck0.p.id) {
         // 有缓存就不把人挡在错误页外面，直接进离线只读视图
         offline = true;
         profile = ck0.p;
@@ -1642,7 +1650,9 @@
         try { await renderHome(); } catch (er) { }
         toast('连不上服务器，先显示本机缓存；联网后刷新即可');
       } else {
-        renderAuth();
+        $v.innerHTML = '<div class="card"><h1>连不上服务器</h1>' +
+          '<p class="sub">' + esc(e.message || String(e)) + '</p>' +
+          '<button class="primary" onclick="location.reload()">重试</button></div>';
       }
     }
   })();
