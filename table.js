@@ -59,7 +59,7 @@
   function loadCss() {
     if (document.getElementById('pk-css')) return;
     var l = document.createElement('link');
-    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=28';
+    l.id = 'pk-css'; l.rel = 'stylesheet'; l.href = 'table.css?v=29';
     document.head.appendChild(l);
   }
 
