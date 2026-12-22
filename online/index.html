@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#04100c">
+<title>德州扑克 · 选择模式</title>
+<style>
+  :root{ --bg:#04100c; --ink:#e9f3ec; --muted:#8fa89a; --gold:#ecc777; --line:rgba(236,199,119,.18); }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:radial-gradient(120% 90% at 50% -10%, #0d3327 0%, #071a13 42%, #04100c 100%);
+    color:var(--ink); font:15px/1.55 -apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex; flex-direction:column; min-height:100%;
+    padding:max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+  }
+  .wrap{max-width:520px; width:100%; margin:auto}
+  .brand{display:flex; align-items:center; gap:10px; justify-content:center; margin-bottom:6px}
+  .brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:18px;
+    background:linear-gradient(150deg,#2a6b4c,#123b2a); color:var(--gold); border:1px solid rgba(236,199,119,.3)}
+  .brand b{font-size:20px; letter-spacing:1px}
+  .sub{text-align:center; color:var(--muted); font-size:12.5px; margin:0 0 26px}
+  .opt{display:block; text-decoration:none; color:inherit; border-radius:16px; padding:20px 18px; margin-bottom:14px;
+    border:1px solid var(--line); background:linear-gradient(180deg,rgba(16,44,33,.92),rgba(8,26,19,.92));
+    box-shadow:0 14px 36px rgba(0,0,0,.4); transition:transform .12s, border-color .12s}
+  .opt:active{transform:scale(.986); border-color:rgba(236,199,119,.55)}
+  .opt .t{display:flex; align-items:center; gap:9px; font-size:17px; font-weight:700; margin-bottom:6px}
+  .opt .t em{font-style:normal; font-size:11px; font-weight:400; color:#2a1c05; background:linear-gradient(180deg,#f0cf86,#c99b3c);
+    border-radius:6px; padding:1px 7px}
+  .opt .t em.g{color:var(--muted); background:transparent; border:1px solid rgba(255,255,255,.16)}
+  .opt p{margin:0; font-size:12.5px; color:var(--muted); line-height:1.6}
+  .opt.online{border-color:rgba(236,199,119,.42); box-shadow:0 14px 36px rgba(0,0,0,.4), 0 0 0 1px rgba(236,199,119,.14) inset}
+  .foot{text-align:center; color:#4b6459; font-size:11px; margin-top:20px; line-height:1.9}
+  .foot b{color:var(--muted); font-weight:400}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><i>♠</i><b>德州扑克</b></div>
+  <p class="sub">选一个模式进入 · 两边存档完全独立</p>
+
+  <a class="opt online" href="app.html" id="goOnline">
+    <div class="t">线上版 <em>联网</em></div>
+    <p>和朋友开同一桌，房号/邀请链接入座；线上仓库、每日签到、连签大奖。人不够可以补 AI 补位。</p>
+  </a>
+
+  <a class="opt" href="https://leeson-e.github.io/Poker/" id="goOffline">
+    <div class="t">线下版 <em class="g">单机</em></div>
+    <p>纯本地单机打 AI，全桌 6 人、技能、宝箱、成就都在，不联网、不用账号，随时能玩。</p>
+  </a>
+
+  <div class="foot">
+    手机建议「添加到主屏幕」，下次点图标直接进这一页<br>
+    <b>线上 <span id="vOn">v0.40</span> · 线下 <span id="vOff">v9.63</span></b>
+  </div>
+</div>
+
+<script>
+(function () {
+  // 邀请链接反过来也能用：带 ?room=xxxxxx 打开这一页，直接进线上房间
+  var m = /[?&]room=(\d{6})/.exec(location.search || '');
+  if (m) location.replace('app.html?room=' + m[1]);
+})();
+</script>
+</body>
+</html>
