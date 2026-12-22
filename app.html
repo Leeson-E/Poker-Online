@@ -245,14 +245,14 @@
     <button id="btnAchv" class="ghost" style="padding:6px 12px;font-size:12.5px">成就</button>
     <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
     <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
-    <span class="nick" id="nickBtn">-</span>
+    <span class="nick" id="nickBtn">登录</span>
     <button id="btnLogout" class="ghost" style="padding:6px 12px;font-size:12.5px">退出登录</button>
     <span class="nick" id="offTag" style="display:none;color:#e0a35c;font-size:11px">离线缓存</span>
   </div>
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.45 · 修复注册后昵称不同步与榜单漏人</div>
+<div class="ver">v0.46 · 未登录时入口显示「登录」</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -500,7 +500,7 @@
   /* ---------- 顶部 ---------- */
   function paintTop() {
     $('bank').textContent = money(profile.bankroll);
-    $('nickBtn').textContent = profile.nickname || '-';
+    $('nickBtn').textContent = isBound() ? (profile.nickname || '登录') : '登录';
     var lo = $('btnLogout');
     if (lo) lo.style.display = isBound() ? '' : 'none';
     var ot = $('offTag');
