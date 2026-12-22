@@ -246,12 +246,13 @@
     <button id="btnCheckin" class="primary" style="padding:6px 12px;font-size:12.5px">签到 +2,000</button>
     <span>线上仓库</span><span class="money"><b id="bank">-</b></span>
     <span class="nick" id="nickBtn">-</span>
+    <button id="btnLogout" class="ghost" style="padding:6px 12px;font-size:12.5px">退出登录</button>
     <span class="nick" id="offTag" style="display:none;color:#e0a35c;font-size:11px">离线缓存</span>
   </div>
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.39 · 首页排行榜 1/3:2/3 · 仅真人上榜</div>
+<div class="ver">v0.40 · 用户名密码登录存档</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -423,7 +424,15 @@
   }
   function newCode() { var s = ''; for (var i = 0; i < 6; i++) s += '0123456789'[Math.floor(Math.random() * 10)]; return s; }
 
-  /* ---------- 身份 ---------- */
+  /* ---------- 身份：用户名 + 密码账号 ---------- */
+  var account = CK.get('account', null); // { name, profile_id }
+
+  async function pwdHash(name, pwd) {
+    var data = new TextEncoder().encode(String(name).toLowerCase() + ':' + pwd + ':pkr-salt');
+    var buf = await crypto.subtle.digest('SHA-256', data);
+    return [...new Uint8Array(buf)].map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+
   async function ensureAuth() {
     var s = null;
     try { s = await sb.auth.getSession(); } catch (e) { throw e; }
@@ -435,22 +444,34 @@
     CK.backupAuth();
   }
 
-  async function loadProfile() {
-    var u = await sb.auth.getUser();
-    var uid = u.data.user.id;
-    var r = await sb.from('profiles').select('id,nickname,bankroll,last_checkin,checkin_streak').eq('id', uid).maybeSingle();
+  async function fetchProfileById(uid) {
+    var r = await sb.from('profiles')
+      .select('id,nickname,bankroll,last_checkin,checkin_streak,checkin_count,achv')
+      .eq('id', uid).maybeSingle();
     if (r.error) throw r.error;
     if (!r.data) {
       await sb.from('profiles').insert({ id: uid, nickname: '玩家' + Math.floor(1000 + Math.random() * 9000) });
-      r = await sb.from('profiles').select('id,nickname,bankroll,last_checkin,checkin_streak').eq('id', uid).maybeSingle();
+      r = await sb.from('profiles')
+        .select('id,nickname,bankroll,last_checkin,checkin_streak,checkin_count,achv')
+        .eq('id', uid).maybeSingle();
       if (r.error) throw r.error;
     }
-    profile = r.data;
-    if (!profile.nickname || profile.nickname === '玩家') {
+    return r.data;
+  }
+
+  async function loadProfile() {
+    var u = await sb.auth.getUser();
+    var anonUid = u.data.user.id;
+    var pid = (account && account.profile_id) || anonUid;
+    var p = await fetchProfileById(pid);
+    if (!p.nickname || p.nickname === '玩家') {
       var nick = '玩家' + Math.floor(1000 + Math.random() * 9000);
-      await sb.from('profiles').update({ nickname: nick }).eq('id', profile.id);
-      profile.nickname = nick;
+      await sb.from('profiles').update({ nickname: nick }).eq('id', p.id);
+      p.nickname = nick;
     }
+    profile = p;
+    // 后端成就灌入本地缓存，离线也能看
+    if (p.achv) { try { localStorage.setItem(ACHV_KEY, JSON.stringify(p.achv)); } catch (e) { } }
     // 缓存这一份：下次开 App 先拿它秒开，断网也有东西看
     CK.set('profile', { p: profile, t: Date.now() });
     CK.backupAuth();
@@ -1067,7 +1088,13 @@
       return out;
     } catch (e) { return {}; }
   }
-  function writeAchv(o) { try { localStorage.setItem(ACHV_KEY, JSON.stringify(o)); } catch (e) { } }
+  function writeAchv(o) {
+    try { localStorage.setItem(ACHV_KEY, JSON.stringify(o)); } catch (e) { }
+    // 异步把成就存到服务器账号下，清缓存后登录即可恢复
+    try {
+      if (profile && profile.id) sb.from('profiles').update({ achv: o }).eq('id', profile.id);
+    } catch (e) { }
+  }
 
   // 总资产档位：每 10 万一级；到 100 万后每 +10% 一级（和单机版同一套算法）
   function assetLevel(total) {
@@ -1398,6 +1425,10 @@
     if (view === 'room') { await refreshRoom(); renderRoom(); } else render();
   };
 
+  $('btnLogout').onclick = function () {
+    askConfirm('退出登录', '退出后这台设备上的登录态会清除；下次用用户名和密码登录即可找回。', logout);
+  };
+
   $('btnCheckin').onclick = doCheckin;
 
   /* 房间状态兜底轮询：实时通道万一被网络掐掉，3 秒内也能同步 */
@@ -1483,6 +1514,89 @@
     leaveRoom: leaveRoom
   };
 
+  /* ---------- 账号登录 / 注册 ---------- */
+  var authMode = 'login';
+
+  function renderAuth() {
+    $v.innerHTML =
+      '<div class="card">' +
+      '<h1>登录 / 注册</h1>' +
+      '<p class="sub">用用户名和密码登录，清掉缓存后重新登录就能找回仓库资产和成就。</p>' +
+      '<div class="row" style="margin-bottom:14px">' +
+        '<button class="ghost" id="authTabLogin">登录</button>' +
+        '<button class="ghost" id="authTabReg">注册</button>' +
+      '</div>' +
+      '<div class="row"><div style="flex:1;min-width:160px"><input id="authName" maxlength="16" placeholder="用户名" autocomplete="username"></div></div>' +
+      '<div class="row"><div style="flex:1;min-width:160px"><input id="authPwd" type="password" maxlength="32" placeholder="密码" autocomplete="current-password"></div></div>' +
+      '<div class="row" id="authNickRow" style="display:none"><div style="flex:1;min-width:160px"><input id="authNick" maxlength="8" placeholder="昵称（最多 8 个字）"></div></div>' +
+      '<div class="row"><button class="primary" id="authSubmit">登录</button></div>' +
+      '<div class="hint">第一次玩？切到「注册」设个用户名和密码，资产存在自己账号里，换设备、清缓存都不怕。</div>' +
+      '</div>';
+
+    var tabL = $('authTabLogin'), tabR = $('authTabReg'), nickRow = $('authNickRow'), submit = $('authSubmit');
+    function sync() {
+      nickRow.style.display = authMode === 'register' ? '' : 'none';
+      submit.textContent = authMode === 'register' ? '注册' : '登录';
+      tabL.classList.toggle('primary', authMode === 'login');
+      tabR.classList.toggle('primary', authMode === 'register');
+    }
+    tabL.onclick = function () { authMode = 'login'; sync(); };
+    tabR.onclick = function () { authMode = 'register'; sync(); };
+    sync();
+    submit.onclick = submitAuth;
+  }
+
+  async function submitAuth() {
+    var name = ($('authName').value || '').trim();
+    var pwd = $('authPwd').value || '';
+    if (name.length < 2) { toast('用户名至少 2 个字'); return; }
+    if (!pwd) { toast('请输入密码'); return; }
+    var hash = await pwdHash(name, pwd);
+    try {
+      if (authMode === 'login') {
+        var r = await sb.rpc('auth_login', { p_name: name, p_pwd: hash });
+        if (r.error) throw r.error;
+        var row = Array.isArray(r.data) ? r.data[0] : r.data;
+        if (!row) throw new Error('用户名或密码错误');
+        account = { name: name, profile_id: row.profile_id };
+        CK.set('account', account);
+      } else {
+        // 注册：把当前这台设备上的存档绑定到用户名
+        var u = await sb.auth.getUser();
+        var anonUid = u.data.user.id;
+        var p = await fetchProfileById(anonUid);
+        var nick = ($('authNick').value || '').trim() || p.nickname;
+        if (nick) await sb.from('profiles').update({ nickname: nick }).eq('id', p.id);
+        var reg = await sb.rpc('auth_register', { p_name: name, p_pwd: hash, p_profile_id: p.id });
+        if (reg.error) throw reg.error;
+        account = { name: name, profile_id: p.id };
+        CK.set('account', account);
+      }
+      await afterLogin();
+    } catch (e) {
+      toast('登录失败：' + (e.message || e));
+    }
+  }
+
+  async function afterLogin() {
+    await loadProfile();
+    offline = false;
+    var s = await sb.rpc('settle_my_stashes');
+    if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
+    paintTop();
+    var rq = roomParam();
+    if (rq) { var ok = await joinByCode(rq); if (ok) return; history.replaceState(null, '', location.pathname); }
+    await renderHome();
+  }
+
+  function logout() {
+    CK.del('account'); CK.del('profile'); CK.del('lastroom');
+    try { localStorage.removeItem(ACHV_KEY); } catch (e) { }
+    account = null;
+    profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
+    renderAuth();
+  }
+
   /* ---------- 启动 ---------- */
   function render() {
     paintTop();
@@ -1490,9 +1604,9 @@
   }
 
   (async function boot() {
-    // 先用本机缓存把人名、仓库余额画出来，别等网络转圈
+    // 已绑定账号：先用本机缓存把人名、仓库余额画出来，别等网络转圈
     var ck0 = CK.get('profile', null);
-    if (ck0 && ck0.p && ck0.p.id) {
+    if (account && ck0 && ck0.p && ck0.p.id) {
       profile = ck0.p;
       offline = true;
       paintTop();
@@ -1500,6 +1614,7 @@
     }
     try {
       await withTimeout(ensureAuth(), 12000);
+      if (!account) { renderAuth(); return; }
       await withTimeout(loadProfile(), 12000);
       offline = false;
       var s = await withTimeout(sb.rpc('settle_my_stashes'), 12000);
@@ -1514,7 +1629,7 @@
       }
       await renderHome();
     } catch (e) {
-      if (ck0 && ck0.p && ck0.p.id) {
+      if (account && ck0 && ck0.p && ck0.p.id) {
         // 有缓存就不把人挡在错误页外面，直接进离线只读视图
         offline = true;
         profile = ck0.p;
@@ -1522,9 +1637,7 @@
         try { await renderHome(); } catch (er) { }
         toast('连不上服务器，先显示本机缓存；联网后刷新即可');
       } else {
-        $v.innerHTML = '<div class="card"><h1>连不上服务器</h1>' +
-          '<p class="sub">' + esc(e.message || String(e)) + '</p>' +
-          '<button class="primary" onclick="location.reload()">重试</button></div>';
+        renderAuth();
       }
     }
   })();
