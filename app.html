@@ -545,8 +545,9 @@
     loadRanking();
   }
 
-  /* ---------- 资产排行榜：只列出在座位表真实入座过的存档；AI 昵称兜底排除 ---------- */
+  /* ---------- 资产排行榜：只列真实玩家；排除人机昵称与默认匿名测试空号 ---------- */
   var RANK_AI_NAMES = { '臧书奴': 1, '谭轩': 1, 'JJE': 1, '布兰妮': 1, 'Dwan': 1, 'Elton': 1 };
+  var ANON_NAME_RE = /^玩家\d*$/;
   async function loadRanking() {
     var el = $('rankList');
     if (!el) return;
@@ -560,6 +561,7 @@
       var rows = (r.data || []).filter(function (p) {
         if (p.bankroll == null) return false;
         if (RANK_AI_NAMES[p.nickname]) return false;
+        if (ANON_NAME_RE.test(p.nickname || '')) return false;
         return (p.seats || []).some(function (s) { return s.profile_id; });
       }).slice(0, 20);
       var t = $('rankTotal');
