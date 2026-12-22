@@ -445,18 +445,23 @@
   }
 
   async function fetchProfileById(uid) {
+    var cols = 'id,nickname,bankroll,last_checkin,checkin_streak,checkin_count';
     var r = await sb.from('profiles')
-      .select('id,nickname,bankroll,last_checkin,checkin_streak,checkin_count,achv')
-      .eq('id', uid).maybeSingle();
+      .select(cols).eq('id', uid).maybeSingle();
     if (r.error) throw r.error;
     if (!r.data) {
       await sb.from('profiles').insert({ id: uid, nickname: '玩家' + Math.floor(1000 + Math.random() * 9000) });
       r = await sb.from('profiles')
-        .select('id,nickname,bankroll,last_checkin,checkin_streak,checkin_count,achv')
-        .eq('id', uid).maybeSingle();
+        .select(cols).eq('id', uid).maybeSingle();
       if (r.error) throw r.error;
     }
-    return r.data;
+    var p = r.data;
+    // 成就列（后端脚本执行后才有）：单独取，列还没加就忽略，不挡进入
+    try {
+      var a = await sb.from('profiles').select('achv').eq('id', p.id).maybeSingle();
+      if (!a.error && a.data) p.achv = a.data.achv;
+    } catch (e) { }
+    return p;
   }
 
   async function loadProfile() {
@@ -1090,9 +1095,9 @@
   }
   function writeAchv(o) {
     try { localStorage.setItem(ACHV_KEY, JSON.stringify(o)); } catch (e) { }
-    // 异步把成就存到服务器账号下，清缓存后登录即可恢复
+    // 异步把成就存到服务器账号下，清缓存后登录即可恢复；列未就绪时静默忽略
     try {
-      if (profile && profile.id) sb.from('profiles').update({ achv: o }).eq('id', profile.id);
+      if (profile && profile.id) sb.from('profiles').update({ achv: o }).eq('id', profile.id).then(function () { }, function () { });
     } catch (e) { }
   }
 
