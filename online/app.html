@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>德州扑克 · 联机版</title>
-<link id="pk-css" rel="stylesheet" href="table.css?v=28">
+<link id="pk-css" rel="stylesheet" href="table.css?v=29">
 <style>
   :root{
     --bg:#04100c; --bg2:#071a13; --ink:#e9f3ec; --muted:#8fa89a;
@@ -65,22 +65,31 @@
   .badge.off{color:#c98}
   .hint{font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7}
 
-  /* ---- 首页单卡片双栏：左右各半，共用一个模块，中间细线分隔 ---- */
+  /* ---- 首页单卡片双栏：左 1/3 开局 / 右 2/3 排行榜，中间细线分隔 ---- */
   .home-panel{padding:0; overflow:hidden}
-  .home-grid{display:grid; grid-template-columns:1fr 1fr; align-items:stretch}
+  .home-grid{display:grid; grid-template-columns:1fr 2fr; align-items:stretch}
   .home-main{padding:22px 24px}
-  .home-rank{padding:22px 24px; border-left:1px solid var(--line)}
-  .home-rank .rank-h{display:flex; align-items:baseline; gap:8px; margin-bottom:12px}
-  .home-rank .rank-h b{font-size:15px}
-  .rank-sub{font-size:11px; color:var(--muted)}
-  .rank-list{display:flex; flex-direction:column; gap:6px; max-height:46vh; overflow-y:auto}
-  .rank-row{display:grid; grid-template-columns:26px minmax(0,1fr) auto; gap:8px; align-items:center;
-    padding:7px 8px; border-radius:10px; background:rgba(0,0,0,.22); font-size:13px}
-  .rank-row.me{border:1px solid rgba(236,199,119,.5); background:rgba(236,199,119,.1)}
-  .rank-no{font-weight:700; text-align:center; color:var(--muted); font-variant-numeric:tabular-nums}
-  .rank-no.top{color:var(--gold)}
+  .home-rank{padding:18px 22px; border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0}
+  .rank-h{display:flex; justify-content:space-between; align-items:baseline; gap:10px;
+    padding-bottom:9px; border-bottom:1px solid var(--line)}
+  .rank-h b{font-size:15px; color:var(--gold); letter-spacing:.5px}
+  .rank-sub{font-style:normal; font-size:11px; color:#7c8f83; margin-left:8px}
+  .rank-total{color:#cfe4d8; font-weight:700; font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap}
+  .rank-total i{font-style:normal; color:#7c8f83; font-weight:400; margin-right:4px}
+  .rank-list{flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; scrollbar-width:thin}
+  .rank-list::-webkit-scrollbar{width:6px}
+  .rank-list::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16); border-radius:3px}
+  .rank-row{display:grid; grid-template-columns:1.9em minmax(0,1fr) auto; gap:8px; align-items:center;
+    padding:7px 0; border-bottom:1px dashed rgba(255,255,255,.07); font-size:13px}
+  .rank-row.me{background:rgba(236,199,119,.07); border-radius:6px; padding-left:6px; padding-right:6px;
+    border-bottom:1px dashed rgba(236,199,119,.12)}
+  .rank-row .rank-no{color:#8ea596; font-variant-numeric:tabular-nums; text-align:right; font-weight:400}
+  .rank-row.lead .rank-no{color:var(--gold)}
+  .rank-row.me .rank-nm{color:var(--gold)}
   .rank-nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .rank-amt{color:#cfe6d8; font-variant-numeric:tabular-nums}
+  .rank-amt{font-variant-numeric:tabular-nums; font-weight:600; color:#d9e7dc;
+    border-left:1px solid rgba(255,255,255,.12); padding-left:8px; margin-left:2px}
+  .rank-row.lead .rank-amt{color:var(--gold)}
   .rank-empty{font-size:12px; color:var(--muted); text-align:center; padding:18px 0}
   @media (max-width:720px){
     .home-grid{grid-template-columns:1fr}
@@ -242,7 +251,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.38 · 首页双栏融合单模块</div>
+<div class="ver">v0.39 · 首页排行榜 1/3:2/3 · 仅真人上榜</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -523,7 +532,7 @@
       '<div class="hint">房间码发给朋友，他们在自己电脑或手机上输入就能坐同一桌，实时同步；房间里点「复制邀请链接」，手机点开链接直接进桌。</div>' +
       '</div>' +
       '<aside class="home-rank">' +
-      '<div class="rank-h"><b>资产排行榜</b><span class="rank-sub">真人玩家 · 按仓库资产</span></div>' +
+      '<div class="rank-h"><div><b>资产排行榜</b><span class="rank-sub">真人玩家 · 按仓库资产</span></div><span class="rank-total" id="rankTotal"></span></div>' +
       '<div class="rank-list" id="rankList">加载中…</div>' +
       '</aside>' +
       '</div>' +
@@ -536,24 +545,35 @@
     loadRanking();
   }
 
-  /* ---------- 资产排行榜：profiles 全是真人存档（AI 只存在于座位表，不写 profiles） ---------- */
+  /* ---------- 资产排行榜：只列出在座位表真实入座过的存档；AI 昵称兜底排除 ---------- */
+  var RANK_AI_NAMES = { '臧书奴': 1, '谭轩': 1, 'JJE': 1, '布兰妮': 1, 'Dwan': 1, 'Elton': 1 };
   async function loadRanking() {
     var el = $('rankList');
     if (!el) return;
     if (offline) { el.innerHTML = '<div class="rank-empty">离线中，无法加载排行</div>'; return; }
     try {
       var r = await withTimeout(sb.from('profiles')
-        .select('id,nickname,bankroll')
+        .select('id,nickname,bankroll,seats(profile_id)')
         .order('bankroll', { desc: true })
-        .limit(20));
+        .limit(100));
       if (r.error) throw r.error;
-      var rows = (r.data || []).filter(function (p) { return p.bankroll != null; });
-      if (!rows.length) { el.innerHTML = '<div class="rank-empty">暂无存档玩家</div>'; return; }
+      var rows = (r.data || []).filter(function (p) {
+        if (p.bankroll == null) return false;
+        if (RANK_AI_NAMES[p.nickname]) return false;
+        return (p.seats || []).some(function (s) { return s.profile_id; });
+      }).slice(0, 20);
+      var t = $('rankTotal');
+      if (!rows.length) {
+        if (t) t.innerHTML = '';
+        el.innerHTML = '<div class="rank-empty">暂无真人玩家上榜</div>'; return;
+      }
+      var total = rows.reduce(function (a, p) { return a + (p.bankroll || 0); }, 0);
+      if (t) t.innerHTML = '<i>总资产</i>' + money(total);
       el.innerHTML = rows.map(function (p, i) {
         var me = p.id === profile.id;
         var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
-        return '<div class="rank-row' + (me ? ' me' : '') + '">' +
-          '<span class="rank-no' + (i < 3 ? ' top' : '') + '">' + medal + '</span>' +
+        return '<div class="rank-row' + (me ? ' me' : '') + (i === 0 ? ' lead' : '') + '">' +
+          '<span class="rank-no">' + medal + '</span>' +
           '<span class="rank-nm">' + esc(p.nickname || '玩家') + (me ? '（我）' : '') + '</span>' +
           '<span class="rank-amt">' + money(p.bankroll) + '</span></div>';
       }).join('');
@@ -1506,6 +1526,6 @@
   })();
 })();
 </script>
-<script src="table.js?v=37"></script>
+<script src="table.js?v=38"></script>
 </body>
 </html>
