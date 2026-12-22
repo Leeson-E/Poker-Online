@@ -97,7 +97,7 @@
   }
   .toast{position:fixed; left:50%; bottom:34px; transform:translateX(-50%) translateY(10px);
     background:rgba(8,26,19,.96); border:1px solid var(--line); color:var(--ink);
-    padding:10px 18px; border-radius:10px; opacity:0; pointer-events:none; transition:.22s; z-index:50;
+    padding:10px 18px; border-radius:10px; opacity:0; pointer-events:none; transition:.22s; z-index:100;
     max-width:88vw; font-size:13px}
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
   .ver{position:fixed; right:12px; bottom:10px; font-size:11px; color:#4b6459}
@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.43 · 修复排行榜漏显高资产玩家</div>
+<div class="ver">v0.44 · 修复账号注册落库失败与提示被遮挡</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
