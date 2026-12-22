@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.41 · 缓存号先玩 · 改名绑账号</div>
+<div class="ver">v0.42 · 修复登录账号后签到与资金错位</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -518,7 +518,7 @@
   /* ---------- 签到 ---------- */
   async function doCheckin() {
     if (!needOnline()) return;
-    var r = await sb.rpc('claim_checkin');
+    var r = await sb.rpc('claim_checkin', { p_profile_id: profile.id });
     if (r.error) { toast('签到失败：' + r.error.message); return; }
     var row = Array.isArray(r.data) ? r.data[0] : r.data;
     if (!row) { toast('签到没有返回结果'); return; }
@@ -641,7 +641,7 @@
       if (r.error.code !== '23505') { toast('建房失败：' + r.error.message); return; }
     }
     if (!code) { toast('房号撞了太多次，再点一次'); return; }
-    var t = await sb.rpc('take_seat', { p_code: code });
+    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id });
     if (t.error) { toast('入座失败：' + t.error.message); return; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row.ok) { toast(row.msg); return; }
@@ -661,7 +661,7 @@
     var r = await sb.from('rooms').select('code,status').eq('code', code).maybeSingle();
     if (r.error) { toast('查询失败：' + r.error.message); return false; }
     if (!r.data) { toast('没有这个房间，或者已经解散'); return false; }
-    var t = await sb.rpc('take_seat', { p_code: code });
+    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id });
     if (t.error) { toast('入座失败：' + t.error.message); return false; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row.ok) {
@@ -715,7 +715,7 @@
     if (window.Table) Table.watch();
 
     // 进房时做一次补满判断（桌面低于 2000 从仓库补）
-    var t = await sb.rpc('topup_me', { p_code: code });
+    var t = await sb.rpc('topup_me', { p_code: code, p_profile_id: profile.id });
     if (!t.error) {
       var row = Array.isArray(t.data) ? t.data[0] : t.data;
       if (row && row.added > 0) { profile.bankroll = row.out_bankroll; paintTop(); refreshRoom().then(renderRoom); }
@@ -817,7 +817,7 @@
   // 房主腾出位子后喊我：我立刻去坐下（真正的入座走 take_seat，座位表才算数）
   async function onSeatFree(p) {    if (!spectator || !curCode) return;
     var no = (p && p.seat_no) ? +p.seat_no : null;
-    var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no });
+    var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id });
     if (t.error) { toast('补位失败：' + t.error.message); return; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row || !row.ok) { toast((row && row.msg) ? row.msg : '补位失败'); return; }
@@ -943,7 +943,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.seat.empty'), function (el) {
       el.onclick = async function () {
         var no = +el.getAttribute('data-seat');
-        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no });
+        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id });
         if (t.error) { toast('入座失败：' + t.error.message); return; }
         var row = Array.isArray(t.data) ? t.data[0] : t.data;
         if (!row.ok) { toast(row.msg); return; }
@@ -1014,7 +1014,7 @@
     if (!needOnline()) return;
     // 离桌前把本地当前桌面剩余筹码写回座位表，避免赢款/输款与座位表脱节
     try { await syncMySeatChips(); } catch (e) {}
-    var t = await sb.rpc('leave_seat', { p_code: curCode });
+    var t = await sb.rpc('leave_seat', { p_code: curCode, p_profile_id: profile.id });
     if (!t.error) {
       var row = Array.isArray(t.data) ? t.data[0] : t.data;
       if (row && row.msg) toast(row.msg);
@@ -1485,7 +1485,7 @@
           await sb.from('seats').update({ chips: curChips }).eq('room_code', curCode).eq('seat_no', seat.seat_no);
           seat.chips = curChips;
         }
-        var res = await sb.rpc('topup_me', { p_code: curCode });
+        var res = await sb.rpc('topup_me', { p_code: curCode, p_profile_id: profile.id });
         if (res.error) { toast('补筹码失败：' + res.error.message); return 0; }
         var row = Array.isArray(res.data) ? res.data[0] : res.data;
         var added = row ? Number(row.added || 0) : 0;
@@ -1594,7 +1594,7 @@
   async function afterLogin() {
     await loadProfile();
     offline = false;
-    var s = await sb.rpc('settle_my_stashes');
+    var s = await sb.rpc('settle_my_stashes', { p_profile_id: profile.id });
     if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
     paintTop();
     var rq = roomParam();
@@ -1630,7 +1630,7 @@
       await withTimeout(ensureAuth(), 12000);
       await withTimeout(loadProfile(), 12000);
       offline = false;
-      var s = await withTimeout(sb.rpc('settle_my_stashes'), 12000);
+      var s = await withTimeout(sb.rpc('settle_my_stashes', { p_profile_id: profile.id }), 12000);
       if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
       paintTop();
       // 带 ?room=房间码 的邀请链接：直接入座进桌，不用再输码
