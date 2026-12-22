@@ -563,13 +563,15 @@
         if (RANK_AI_NAMES[p.nickname]) return false;
         if (ANON_NAME_RE.test(p.nickname || '')) return false;
         return (p.seats || []).some(function (s) { return s.profile_id; });
+      }).sort(function (a, b) {
+        return Number(b.bankroll) - Number(a.bankroll);
       }).slice(0, 20);
       var t = $('rankTotal');
       if (!rows.length) {
         if (t) t.innerHTML = '';
         el.innerHTML = '<div class="rank-empty">暂无真人玩家上榜</div>'; return;
       }
-      var total = rows.reduce(function (a, p) { return a + (p.bankroll || 0); }, 0);
+      var total = rows.reduce(function (a, p) { return a + Number(p.bankroll || 0); }, 0);
       if (t) t.innerHTML = '<i>总资产</i>' + money(total);
       el.innerHTML = rows.map(function (p, i) {
         var me = p.id === profile.id;
