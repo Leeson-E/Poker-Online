@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.47 · 已登录改名改用应用内输入框</div>
+<div class="ver">v0.48 · 账号名即显示名，删除独立昵称</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -389,7 +389,7 @@
   });
 
   window.__sb = sb;
-  var profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0 };
+  var profile = { id: '', bankroll: 0, last_checkin: null, checkin_streak: 0, bound: false };
   var view = 'home', curCode = null, seats = [], roomRow = null, chan = null, lastTopup = 0, fillingAi = false;
   /* v0.16：满桌时先进来观战，等下一局把 AI 换下去补位 */
   var spectator = false, waitTimer = null, waitSeen = {};
@@ -447,6 +447,10 @@
 
   /* ---------- 身份：用户名 + 密码账号 ---------- */
   var account = CK.get('account', null); // { name, profile_id }
+  // 未绑定匿名游客的临时显示名（不入库）；已绑定账号显示名 = 登录名
+  var anonName = CK.get('anonName', null);
+  if (!anonName) { anonName = '玩家' + Math.floor(1000 + Math.random() * 9000); CK.set('anonName', anonName); }
+  function myName() { return isBound() ? (account.name || '') : anonName; }
 
   async function pwdHash(name, pwd) {
     var data = new TextEncoder().encode(String(name).toLowerCase() + ':' + pwd + ':pkr-salt');
@@ -466,12 +470,12 @@
   }
 
   async function fetchProfileById(uid) {
-    var cols = 'id,nickname,bankroll,last_checkin,checkin_streak,checkin_count';
+    var cols = 'id,bankroll,last_checkin,checkin_streak,checkin_count';
     var r = await sb.from('profiles')
       .select(cols).eq('id', uid).maybeSingle();
     if (r.error) throw r.error;
     if (!r.data) {
-      await sb.from('profiles').insert({ id: uid, nickname: '玩家' + Math.floor(1000 + Math.random() * 9000), bankroll: 10000 });
+      await sb.from('profiles').insert({ id: uid, bankroll: 10000 });
       r = await sb.from('profiles')
         .select(cols).eq('id', uid).maybeSingle();
       if (r.error) throw r.error;
@@ -496,11 +500,6 @@
     var anonUid = u.data.user.id;
     var pid = (account && account.profile_id) || anonUid;
     var p = await fetchProfileById(pid);
-    if (!p.nickname || p.nickname === '玩家') {
-      var nick = '玩家' + Math.floor(1000 + Math.random() * 9000);
-      await sb.from('profiles').update({ nickname: nick }).eq('id', p.id);
-      p.nickname = nick;
-    }
     profile = p;
     // 后端成就灌入本地缓存，离线也能看
     if (p.achv) { try { localStorage.setItem(ACHV_KEY, JSON.stringify(p.achv)); } catch (e) { } }
@@ -512,7 +511,7 @@
   /* ---------- 顶部 ---------- */
   function paintTop() {
     $('bank').textContent = money(profile.bankroll);
-    $('nickBtn').textContent = isBound() ? (profile.nickname || '登录') : '登录';
+    $('nickBtn').textContent = isBound() ? (account.name || '登录') : '登录';
     var lo = $('btnLogout');
     if (lo) lo.style.display = isBound() ? '' : 'none';
     var ot = $('offTag');
@@ -608,18 +607,12 @@
     if (!el) return;
     if (offline) { el.innerHTML = '<div class="rank-empty">离线中，无法加载排行</div>'; return; }
     try {
-      var r = await withTimeout(sb.from('profiles')
-        .select('id,nickname,bankroll,bound')
-        .eq('bound', true)
-        .order('bankroll', { ascending: false })
-        .limit(100));
+      var r = await withTimeout(sb.rpc('list_ranking'));
       if (r.error) throw r.error;
       var rows = (r.data || []).filter(function (p) {
         if (p.bankroll == null) return false;
-        // 只统计已绑定用户名（注册/登录过）的玩家，纯缓存匿名号不上榜
-        if (p.bound !== true) return false;
-        if (RANK_AI_NAMES[p.nickname]) return false;
-        if (ANON_NAME_RE.test(p.nickname || '')) return false;
+        if (RANK_AI_NAMES[p.name]) return false;
+        if (ANON_NAME_RE.test(p.name || '')) return false;
         return true;
       }).sort(function (a, b) {
         return Number(b.bankroll) - Number(a.bankroll);
@@ -632,11 +625,11 @@
       var total = rows.reduce(function (a, p) { return a + Number(p.bankroll || 0); }, 0);
       if (t) t.innerHTML = '<i>总资产</i>' + money(total);
       el.innerHTML = rows.map(function (p, i) {
-        var me = p.id === profile.id;
+        var me = p.profile_id === profile.id;
         var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
         return '<div class="rank-row' + (me ? ' me' : '') + (i === 0 ? ' lead' : '') + '">' +
           '<span class="rank-no">' + medal + '</span>' +
-          '<span class="rank-nm">' + esc(p.nickname || '玩家') + (me ? '（我）' : '') + '</span>' +
+          '<span class="rank-nm">' + esc(p.name || '玩家') + (me ? '（我）' : '') + '</span>' +
           '<span class="rank-amt">' + money(p.bankroll) + '</span></div>';
       }).join('');
     } catch (e) {
@@ -654,7 +647,7 @@
       if (r.error.code !== '23505') { toast('建房失败：' + r.error.message); return; }
     }
     if (!code) { toast('房号撞了太多次，再点一次'); return; }
-    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id });
+    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id, p_name: myName() });
     if (t.error) { toast('入座失败：' + t.error.message); return; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row.ok) { toast(row.msg); return; }
@@ -674,7 +667,7 @@
     var r = await sb.from('rooms').select('code,status').eq('code', code).maybeSingle();
     if (r.error) { toast('查询失败：' + r.error.message); return false; }
     if (!r.data) { toast('没有这个房间，或者已经解散'); return false; }
-    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id });
+    var t = await sb.rpc('take_seat', { p_code: code, p_profile_id: profile.id, p_name: myName() });
     if (t.error) { toast('入座失败：' + t.error.message); return false; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row.ok) {
@@ -782,7 +775,7 @@
     var ping = function () {
       if (!spectator || !chan || !curCode || offline) return;
       try {
-        chan.send({ type: 'broadcast', event: 'wantSeat', payload: { profile_id: profile.id, nickname: profile.nickname } });
+        chan.send({ type: 'broadcast', event: 'wantSeat', payload: { profile_id: profile.id, name: myName() } });
       } catch (e) {}
     };
     ping();
@@ -795,7 +788,7 @@
     if (!p || !p.profile_id) return;
     if (roomRow && roomRow.host_id !== profile.id) return;
     if (p.profile_id === profile.id) return;
-    waitSeen[p.profile_id] = { profile_id: p.profile_id, nickname: p.nickname || '', at: Date.now() };
+    waitSeen[p.profile_id] = { profile_id: p.profile_id, name: p.name || '', at: Date.now() };
     // 牌局还没开始：不用等下一局，直接让个位子出来，让他现在就坐下
     if (!(window.Table && Table.isActive())) freeSeatSoon();
   }
@@ -819,7 +812,7 @@
         var del = await sb.from('seats').delete().eq('room_code', curCode).eq('seat_no', ai.seat_no);
         if (del.error) return;
         freeNo = ai.seat_no;
-        toast('已把一个 AI 请下桌，让给 ' + (waitSeen[waiting[0]].nickname || '新玩家'));
+        toast('已把一个 AI 请下桌，让给 ' + (waitSeen[waiting[0]].name || '新玩家'));
       }
       freeAt = Date.now();
       if (chan) chan.send({ type: 'broadcast', event: 'seatFree', payload: { seat_no: freeNo } });
@@ -830,7 +823,7 @@
   // 房主腾出位子后喊我：我立刻去坐下（真正的入座走 take_seat，座位表才算数）
   async function onSeatFree(p) {    if (!spectator || !curCode) return;
     var no = (p && p.seat_no) ? +p.seat_no : null;
-    var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id });
+    var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id, p_name: myName() });
     if (t.error) { toast('补位失败：' + t.error.message); return; }
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row || !row.ok) { toast((row && row.msg) ? row.msg : '补位失败'); return; }
@@ -956,7 +949,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.seat.empty'), function (el) {
       el.onclick = async function () {
         var no = +el.getAttribute('data-seat');
-        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id });
+        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id, p_name: myName() });
         if (t.error) { toast('入座失败：' + t.error.message); return; }
         var row = Array.isArray(t.data) ? t.data[0] : t.data;
         if (!row.ok) { toast(row.msg); return; }
@@ -1570,12 +1563,12 @@
   function openAccount() {
     var wrap = $('acWrap'), body = $('acBody'), foot = $('acFoot');
     if (isBound()) {
-      $('acTitle').textContent = '已绑定账号';
+      $('acTitle').textContent = '账号';
       body.innerHTML =
-        '<div class="tw-tip" style="margin-top:0">当前账号：<b style="color:var(--gold)">' + esc(account.name || profile.nickname || '') + '</b></div>' +
-        '<div class="tw-tip" style="margin-top:8px">昵称：' + esc(profile.nickname || '') + '。退出后在这台设备上需重新输入用户名和密码登录。</div>';
-      foot.innerHTML = '<button id="acRename">改昵称</button><button class="primary" id="acLogout">退出登录</button>';
-      $('acRename').onclick = editNick;
+        '<div class="tw-tip" style="margin-top:0">登录名：<b style="color:var(--gold)">' + esc(account.name || '') + '</b></div>' +
+        '<div class="tw-tip" style="margin-top:8px">退出后在这台设备上需重新输入用户名和密码登录。</div>';
+      foot.innerHTML = '<button id="acRename">改登录名</button><button class="primary" id="acLogout">退出登录</button>';
+      $('acRename').onclick = renameAccount;
       $('acLogout').onclick = function () { closeAccount(); askConfirm('退出登录', '退出后这台设备上的登录态会清除；下次用用户名和密码登录即可找回。', logout); };
     } else {
       $('acTitle').textContent = '登录 / 注册';
@@ -1589,18 +1582,21 @@
     wrap.classList.add('show');
   }
 
-  function editNick() {
-    askInput('改个昵称（最多 8 个字）', profile.nickname, 8, function (n) { saveNick(n); });
+  function renameAccount() {
+    askInput('改登录名（最多 16 个字）', account.name || '', 16, function (n) { doRename(n); });
   }
-  async function saveNick(n) {
-    n = (n || '').trim().slice(0, 8);
+  async function doRename(n) {
+    n = (n || '').trim();
     if (!n) return;
-    var r = await sb.from('profiles').update({ nickname: n }).eq('id', profile.id);
+    var r = await sb.rpc('rename_account', { p_profile_id: profile.id, p_new_name: n });
     if (r.error) { toast('改名失败：' + r.error.message); return; }
-    await sb.from('seats').update({ nickname: n }).eq('profile_id', profile.id);
-    profile.nickname = n; paintTop();
-    toast('昵称已改成 ' + n);
-    if (view === 'room') { await refreshRoom(); renderRoom(); } else render();
+    var row = Array.isArray(r.data) ? r.data[0] : r.data;
+    var newName = (row && row.name) || n;
+    account.name = newName;
+    CK.set('account', account);
+    paintTop();
+    toast('登录名已改成 ' + newName);
+    if (view === 'room') { await refreshRoom(); renderRoom(); } else { await renderHome(); }
     openAccount();
   }
 
@@ -1630,11 +1626,6 @@
   async function afterLogin() {
     await loadProfile();
     offline = false;
-    // 注册/绑定后，若昵称仍是匿名号（玩家\d+），同步为登录名
-    if (account && account.name && (!profile.nickname || ANON_NAME_RE.test(profile.nickname))) {
-      var u = await sb.from('profiles').update({ nickname: account.name }).eq('id', profile.id);
-      if (!u.error) { profile.nickname = account.name; CK.set('profile', { p: profile, t: Date.now() }); }
-    }
     var s = await sb.rpc('settle_my_stashes', { p_profile_id: profile.id });
     if (!s.error && s.data > 0) { await loadProfile(); toast('有 ' + money(s.data) + ' 筹码暂存到期，已结算回仓库'); }
     paintTop();
@@ -1647,7 +1638,7 @@
     CK.del('account'); CK.del('profile'); CK.del('lastroom');
     try { localStorage.removeItem(ACHV_KEY); } catch (e) { }
     account = null;
-    profile = { id: '', nickname: '', bankroll: 0, last_checkin: null, checkin_streak: 0, bound: false };
+    profile = { id: '', bankroll: 0, last_checkin: null, checkin_streak: 0, bound: false };
     paintTop();
     renderHome();
   }
