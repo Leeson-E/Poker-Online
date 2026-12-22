@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.42 · 修复登录账号后签到与资金错位</div>
+<div class="ver">v0.43 · 修复排行榜漏显高资产玩家</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -597,8 +597,8 @@
     if (offline) { el.innerHTML = '<div class="rank-empty">离线中，无法加载排行</div>'; return; }
     try {
       var r = await withTimeout(sb.from('profiles')
-        .select('id,nickname,bankroll,bound,seats(profile_id)')
-        .order('bankroll', { desc: true })
+        .select('id,nickname,bankroll,bound')
+        .order('bankroll', { ascending: false })
         .limit(100));
       if (r.error) throw r.error;
       var rows = (r.data || []).filter(function (p) {
@@ -607,7 +607,7 @@
         if (p.bound !== true) return false;
         if (RANK_AI_NAMES[p.nickname]) return false;
         if (ANON_NAME_RE.test(p.nickname || '')) return false;
-        return (p.seats || []).some(function (s) { return s.profile_id; });
+        return true;
       }).sort(function (a, b) {
         return Number(b.bankroll) - Number(a.bankroll);
       }).slice(0, 20);
