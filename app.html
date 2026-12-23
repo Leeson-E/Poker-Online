@@ -252,7 +252,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.50 · 修复改名报错，重名提示正常</div>
+<div class="ver">v0.51 · 优化人机打法（慢打/半诈唬/边缘牌），签到显示已签到天数</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -534,7 +534,7 @@
     var done = profile.last_checkin === todayCN();
     var btn = $('btnCheckin');
     var ns = nextStreak();
-    if (done) btn.textContent = '今日已签到';
+    if (done) btn.textContent = '已签到 ' + (profile.checkin_streak || 1) + ' 天';
     else if (ns % 3 === 0) btn.textContent = '签到 · 连签第' + ns + '天大奖';
     else btn.textContent = '签到 +' + money(CHECKIN_BONUS);
     btn.disabled = done;
