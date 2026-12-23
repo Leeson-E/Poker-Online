@@ -52,13 +52,17 @@
   input:focus{border-color:rgba(236,199,119,.6)}
   .seats{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:6px 0 18px}
   @media (max-width:640px){ .seats{grid-template-columns:repeat(2,1fr)} }
-  .seat{border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:12px;
-    background:rgba(0,0,0,.22); min-height:92px; display:flex; flex-direction:column; gap:6px}
+  .seat{border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:10px 12px;
+    background:rgba(0,0,0,.22); height:92px; display:flex; flex-direction:column; justify-content:center; gap:6px}
   .seat.empty{border-style:dashed; color:var(--muted); align-items:center; justify-content:center; cursor:pointer}
   .seat.empty:hover{border-color:rgba(236,199,119,.5); color:var(--gold)}
   .seat.me{border-color:rgba(236,199,119,.65); box-shadow:0 0 0 1px rgba(236,199,119,.25) inset}
-  .seat .nm{font-weight:600; display:flex; align-items:center; gap:6px; font-size:13.5px}
-  .seat .ch{font-size:12px; color:#cfe6d8; font-variant-numeric:tabular-nums}
+  .seat .nm{font-weight:600; display:flex; align-items:center; gap:6px; font-size:13.5px; min-width:0; white-space:nowrap}
+  .seat .nm .badge{flex:0 0 auto}
+  .seat.can-kick .nm{padding-right:18px}
+  .seat .meta{display:flex; align-items:center; justify-content:space-between; gap:8px}
+  .seat .ch{font-size:12px; color:#cfe6d8; font-variant-numeric:tabular-nums; white-space:nowrap}
+  .seat .no{font-size:11px; color:var(--muted); white-space:nowrap}
   .badge{font-size:10px; padding:0 5px; border-radius:4px; border:1px solid currentColor; line-height:15px}
   .badge.host{color:var(--gold)}
   .badge.ai{color:#7fb7ff}
@@ -128,9 +132,10 @@
     p.sub{font-size:12px; margin:0 0 10px}
     button{padding:7px 14px; font-size:13px}
     .seats{gap:6px; margin:2px 0 8px; grid-template-columns:repeat(3,1fr)}
-    .seat{min-height:54px; padding:6px 8px}
+    .seat{height:54px; padding:5px 8px; gap:3px}
     .seat .nm{font-size:12.5px}
     .seat .ch{font-size:11.5px}
+    .seat .no{font-size:10.5px}
     .hint{font-size:11px; line-height:1.5; margin-top:4px}
     .room-sub{display:none}
     .ver{display:none}
@@ -252,7 +257,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.51 · 优化人机打法（慢打/半诈唬/边缘牌），签到显示已签到天数</div>
+<div class="ver">v0.52 · 房间座位统一高度，筹码与号位同行</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -878,11 +883,11 @@
         if (s.is_host) badges += '<span class="badge host">房主</span>';
         if (s.is_ai) badges += '<span class="badge ai">AI</span>';
         if (!s.online && !s.is_ai) badges += '<span class="badge off">离线</span>';
-        html += '<div class="seat' + (s.profile_id === profile.id ? ' me' : '') + '" data-seat="' + i + '">' +
-          (isHost && !s.is_host ? '<button class="kick" data-kick="' + i + '" title="踢出房间">×</button>' : '') +
+        var canKick = isHost && !s.is_host;
+        html += '<div class="seat' + (s.profile_id === profile.id ? ' me' : '') + (canKick ? ' can-kick' : '') + '" data-seat="' + i + '">' +
+          (canKick ? '<button class="kick" data-kick="' + i + '" title="踢出房间">×</button>' : '') +
           '<div class="nm">' + esc(s.nickname) + badges + '</div>' +
-          '<div class="ch">桌面 ' + money(s.chips) + '</div>' +
-          '<div style="font-size:11px;color:var(--muted)">' + i + ' 号位</div></div>';
+          '<div class="meta"><span class="ch">桌面 ' + money(s.chips) + '</span><span class="no">' + i + ' 号位</span></div></div>';
       }
     }
 
