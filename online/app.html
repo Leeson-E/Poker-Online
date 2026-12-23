@@ -56,6 +56,8 @@
     background:rgba(0,0,0,.22); height:92px; display:flex; flex-direction:column; justify-content:center; gap:6px}
   .seat.empty{border-style:dashed; color:var(--muted); align-items:center; justify-content:center; cursor:pointer}
   .seat.empty:hover{border-color:rgba(236,199,119,.5); color:var(--gold)}
+  .seat.empty.locked{opacity:.62}
+  .seat.empty.locked:hover{border-color:rgba(255,255,255,.14); color:var(--muted)}
   .seat.me{border-color:rgba(236,199,119,.65); box-shadow:0 0 0 1px rgba(236,199,119,.25) inset}
   .seat .nm{font-weight:600; display:flex; align-items:center; gap:6px; font-size:13.5px; min-width:0; white-space:nowrap}
   .seat .nm .badge{flex:0 0 auto}
@@ -257,7 +259,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.52 · 房间座位统一高度，筹码与号位同行</div>
+<div class="ver">v0.53 · 修复已在座点空位无提示，入座异常兜底</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -877,7 +879,10 @@
     for (var i = 1; i <= SEATS; i++) {
       var s = byNo[i];
       if (!s) {
-        html += '<div class="seat empty" data-seat="' + i + '"><div>＋ ' + i + ' 号位</div><div style="font-size:11px">点击入座</div></div>';
+        var canSit = !mySeat;
+        html += '<div class="seat empty' + (canSit ? '' : ' locked') + '" data-seat="' + i + '">' +
+          '<div>＋ ' + i + ' 号位</div>' +
+          '<div style="font-size:11px">' + (canSit ? '点击入座' : '空位') + '</div></div>';
       } else {
         var badges = '';
         if (s.is_host) badges += '<span class="badge host">房主</span>';
@@ -969,12 +974,22 @@
     Array.prototype.forEach.call(document.querySelectorAll('.seat.empty'), function (el) {
       el.onclick = async function () {
         var no = +el.getAttribute('data-seat');
-        var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id, p_name: myName() });
-        if (t.error) { toast('入座失败：' + t.error.message); return; }
-        var row = Array.isArray(t.data) ? t.data[0] : t.data;
-        if (!row.ok) { toast(row.msg); return; }
-        profile.bankroll = row.my_bankroll; paintTop();
-        await refreshRoom(); renderRoom();
+        // 一桌只能占一个位置：已在座再点其他空位时明确提示，不再静默无反应
+        if (mySeat && +mySeat.seat_no !== no) {
+          toast('你已在 ' + mySeat.seat_no + ' 号位，一桌只能坐一个位置');
+          return;
+        }
+        try {
+          var t = await sb.rpc('take_seat', { p_code: curCode, p_seat: no, p_profile_id: profile.id, p_name: myName() });
+          if (t.error) { toast('入座失败：' + (t.error.message || '网络异常，请稍后重试')); return; }
+          var row = Array.isArray(t.data) ? t.data[0] : t.data;
+          if (!row || !row.ok) { toast((row && row.msg) || '入座失败，请稍后重试'); return; }
+          if (row.msg) toast(row.msg);
+          if (typeof row.my_bankroll === 'number') { profile.bankroll = row.my_bankroll; paintTop(); }
+          await refreshRoom(); renderRoom();
+        } catch (e) {
+          toast('入座失败：网络或服务异常，请稍后重试');
+        }
       };
     });
 
