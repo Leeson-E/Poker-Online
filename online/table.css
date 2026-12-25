@@ -378,8 +378,7 @@
   .pk-stage .pk-mycards { bottom: 16px; }
   .pk-stage .pk-mycards .pcard { width: 27px; height: 37px; --rk: 11.5px; --pip: 16px; }
   .pk-stage .pk-myhand.folded-hand .pcard.folded-dim { width: 21px; height: 29px; --rk: 9px; --pip: 12px; }
-  /* 对手没翻牌时只留动作标签，不占牌桌空间；弃牌座位的小暗牌保留；摊牌后真实牌面照常显示 */
-  .pk-seat:not(.fold) .pcard.back { display: none; }
+  /* 持牌对手显示牌背；弃牌座位由 .fold 缩小变暗；摊牌后显示真实牌面 */
   .pk-bar { gap: 7px; margin-top: 3px; padding-top: 3px; }
   .pk-bar-r .pk-acts button { padding: 5px 8px; font-size: 12px; }
   .pk-bar-r .pk-raise input[type=range] { width: min(110px, 20vw); }
@@ -394,7 +393,6 @@
   .pk-main .pk-stage { flex: 1 1 auto; height: auto; min-height: 190px; }
   /* 街名已在顶部徽章显示，桌面里不再重复，避免压住自己座位 */
   .pk-stageline { display: none; }
-  .pk-seat:not(.fold) .pcard.back { display: none; }
   .pk-seat.me { top: 64% !important; }
   .pk-mycards .pcard { width: 38px; height: 53px; --rk: 16px; --pip: 22px; }
   .pk-myhand.folded-hand .pcard.folded-dim { width: 29px; height: 41px; --rk: 11px; --pip: 16px; }
