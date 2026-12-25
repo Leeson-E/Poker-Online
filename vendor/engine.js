@@ -502,6 +502,21 @@
       return { prize: prize, ev: Math.round(ev / 10) * 10, awarded: false, seat: null };
     }
 
+    // 盲注级别：每 10 局翻倍一次（第 1-10 局 10/20，11-20 局 20/40，依此类推）
+    blindLevel() {
+      return Math.max(0, Math.floor((this.handNo - 1) / 10));
+    }
+    blindSizes() {
+      const mul = Math.pow(2, this.blindLevel());
+      return { sb: 10 * mul, bb: 20 * mul };
+    }
+    applyBlinds() {
+      const b = this.blindSizes();
+      this.sb = b.sb;
+      this.bb = b.bb;
+      return b;
+    }
+
     startHand() {
       // AI 拥有无限仓库：每局开始前桌面筹码不足带入额（2000）就自动补满；人类由界面走仓库补注
       for (const s of this.seats) {
@@ -514,6 +529,7 @@
       }
 
       this.handNo++;
+      this.applyBlinds();
       this.buttonIndex = (this.buttonIndex + 1) % this.seats.length;
       this.assignPersonalities();
 
