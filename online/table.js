@@ -915,6 +915,9 @@
     var t = T.table, h = t.hand;
     var snap = {
       handNo: t.handNo,
+      sb: t.sb || 10,
+      bb: t.bb || 20,
+      blindLevel: (typeof t.blindLevel === 'function') ? t.blindLevel() : 0,
       street: h ? h.street : 'preflop',
       streetCn: h ? (P.STREET_CN[h.street] || '') : '',
       board: h ? raw(h.board) : [],
@@ -1653,6 +1656,7 @@
       '<div class="pk-main">' +
       '<div class="pk-head">' +
       '<h2>第 ' + snap.handNo + ' 手</h2>' +
+      '<span class="badge2 pk-blind">盲 ' + money(snap.sb || 10) + '/' + money(snap.bb || 20) + '</span>' +
       '<span class="badge2">' + esc(snap.streetCn || '') + '</span>' +
       '<span class="badge2">房间 ' + T.code + '</span>' +
       '<span class="badge2 clock" id="pkClock">' + nowHM() + '</span>' +
