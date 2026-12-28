@@ -259,7 +259,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.54 · 对手牌背正常显示，每10局盲注翻倍</div>
+<div class="ver">v0.55 · 断线/刷新保留桌面筹码、手数与盲注</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -564,7 +564,18 @@
   async function mySeatAnywhere() {
     var r = await sb.from('seats').select('room_code,seat_no,chips').eq('profile_id', profile.id).limit(1);
     if (r.error) return null;
-    return (r.data && r.data[0]) || null;
+    var row = (r.data && r.data[0]) || null;
+    if (!row) return null;
+    // 带上房间局况（手数/盲注/底池），首页“回到房间”可直接展示
+    try {
+      var rr = await sb.from('rooms').select('state').eq('code', row.room_code).maybeSingle();
+      var st = rr && rr.data && rr.data.state;
+      if (st && typeof st === 'object') {
+        row.handNo = st.handNo; row.sb = st.sb; row.bb = st.bb; row.pot = st.pot;
+        row.running = st.running; row.updatedAt = st.updatedAt;
+      }
+    } catch (e) {}
+    return row;
   }
 
   async function renderHome() {
@@ -585,6 +596,11 @@
       }
     }
     var ck = CK.get('profile', null);
+    var metaTxt = '';
+    if (mine && Number(mine.handNo) > 0 && mine.running !== false) {
+      metaTxt = '，第 <b style="color:var(--gold)">' + mine.handNo + '</b> 手 · 盲 ' +
+        money(mine.sb) + '/' + money(mine.bb);
+    }
     var stamp = offline
       ? '<div class="hint" style="margin:0 0 14px;color:#e0a35c">离线中，下面显示的是本机上存的上次数据' + (ck && ck.t ? '（' + hmTime(ck.t) + ' 同步）' : '') + '。联网后刷新就是最新的。</div>'
       : '';
@@ -595,7 +611,7 @@
       '<h1>和朋友开一桌</h1>' +
       stamp +
       '<p class="sub">开局带入 ' + money(BUYIN) + ' 筹码，桌上不够会自动从线上仓库补满；离桌后桌面剩余筹码退回线上仓库。</p>' +
-      (mine ? '<div class="hint" style="margin:0 0 16px">你还在房间 <b style="color:var(--gold)">' + mine.room_code + '</b> 的 ' + mine.seat_no + ' 号位，桌面 ' + money(mine.chips) + '。</div>' : '') +
+      (mine ? '<div class="hint" style="margin:0 0 16px">你还在房间 <b style="color:var(--gold)">' + mine.room_code + '</b> 的 ' + mine.seat_no + ' 号位，桌面 ' + money(mine.chips) + metaTxt + '。</div>' : '') +
       '<div class="row" style="margin-bottom:16px">' +
       '<button class="primary" id="btnCreate">创建房间</button>' +
       (mine ? '<button id="btnBack">回到房间 ' + mine.room_code + '</button>' : '') +
@@ -732,7 +748,14 @@
     await refreshRoom();
     if (seats && seats.length) {
       var meRow = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
-      if (meRow) CK.set('lastroom', { room_code: code, seat_no: meRow.seat_no, chips: meRow.chips });
+      if (meRow) {
+        var st0 = roomRow && roomRow.state;
+        CK.set('lastroom', {
+          room_code: code, seat_no: meRow.seat_no, chips: meRow.chips,
+          handNo: st0 ? st0.handNo : null, sb: st0 ? st0.sb : null, bb: st0 ? st0.bb : null,
+          pot: st0 ? st0.pot : null, running: st0 ? st0.running : null, updatedAt: st0 ? st0.updatedAt : null
+        });
+      }
       // 座位表里没有我 = 观战（满桌进来的），开始广播「我想坐」
       spectator = !meRow;
       if (roomRow && roomRow.host_id === profile.id) spectator = false;
@@ -752,7 +775,7 @@
 
   async function refreshRoom() {
     if (!curCode) return;
-    var a = await sb.from('rooms').select('code,host_id,status').eq('code', curCode).maybeSingle();
+    var a = await sb.from('rooms').select('code,host_id,status,state').eq('code', curCode).maybeSingle();
     var b = await sb.from('seats').select('seat_no,nickname,is_host,is_ai,chips,online,profile_id').eq('room_code', curCode).order('seat_no');
     if (a.error || !a.data) { curCode = null; view = 'home'; return; }
     roomRow = a.data;
@@ -865,6 +888,29 @@
     var mySeat = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
     var isHost = roomRow.host_id === profile.id;
 
+    // 断线/刷新重连：房主掉线或尚未把最新画面广播过来时，用最后保存的局况先展示
+    var hmIso = function (s) {
+      try { var d = new Date(s); if (isNaN(d.getTime())) return '';
+        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+      catch (e) { return ''; }
+    };
+    var meta = roomRow.state || null;
+    var metaBlock = '';
+    if (meta && Number(meta.handNo) > 0 && meta.running !== false) {
+      var metaTime = hmIso(meta.updatedAt);
+      metaBlock =
+        '<div style="margin:8px 0;padding:9px 11px;border-radius:10px;line-height:1.7;' +
+        'border:1px solid rgba(236,199,119,.45);background:rgba(236,199,119,.07)">' +
+        '<b style="color:var(--gold)">牌局进行中 · 第 ' + meta.handNo + ' 手</b>' +
+        '　盲注 ' + money(meta.sb) + '/' + money(meta.bb) +
+        (typeof meta.pot === 'number' ? '　底池 ' + money(meta.pot) : '') +
+        '<br>你的桌面筹码：<b style="color:var(--gold)">' + (mySeat ? money(mySeat.chips) : '未入座') + '</b>' +
+        (metaTime ? '　<span style="opacity:.7">保存于 ' + metaTime + '</span>' : '') +
+        '<div style="font-size:12px;opacity:.78;margin-top:3px">房主在线时进入牌桌会自动同步最新画面；' +
+        '若房主刷新或掉线，以上为最后保存值，房主重新开局后从下一手接续，中断的这一手不计。</div>' +
+        '</div>';
+    }
+
     // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里。观战中的不算被请出
     if (!isHost && !mySeat && seats.length > 0 && !spectator) {
       unsubscribe();
@@ -936,6 +982,7 @@
       '<button class="ghost" id="btnCode2">只复制房间码</button>' +
       '</div>' +
       '<div class="seats">' + html + '</div>' +
+      metaBlock +
       watchBlock +
       refillBlock +
       '<div class="row">' +
@@ -1531,6 +1578,7 @@
     sb: function () { return sb; },
     getProfile: function () { return profile; },
     getRoom: function () { return curCode; },
+    getRoomState: function () { return (roomRow && roomRow.state) || null; },
     getSeats: function () { return seats; },
     mySeatNo: function () {
       var m = seats.filter(function (s) { return s.profile_id === profile.id; })[0];
