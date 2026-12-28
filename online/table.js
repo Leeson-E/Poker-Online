@@ -193,6 +193,17 @@
     });
     // 全下后不走引擎的「座位 0 是不是人」判断，统一交给协商流程
     T.table.onRunout = function () { return true; };
+    // 异常中断（刷新/掉线/杀进程）后房主重新开局：若上次是未正常结束的对局，
+    // 接续手数与盲注级别；中断时正在打的这一手无法还原，从下一手开始计。
+    T.resumedFromHand = 0;
+    try {
+      var prevMeta = (window.Lobby && window.Lobby.getRoomState) ? window.Lobby.getRoomState() : null;
+      if (prevMeta && prevMeta.running === true && Number(prevMeta.handNo) > 0) {
+        T.table.handNo = Number(prevMeta.handNo);
+        T.resumedFromHand = Number(prevMeta.handNo);
+        T.table.log('已从第 ' + (Number(prevMeta.handNo) + 1) + ' 手接续，中断的一手不计', 'muted');
+      }
+    } catch (e) {}
     // 天赋：引擎每手发完底牌会回调这里，按每个座位自己的天赋参数决定要不要换牌
     T.skipSeats = {};
     T.timeouts = {};
@@ -205,6 +216,7 @@
 
     T.active = true; T.running = true;
     render();
+    if (T.resumedFromHand > 0) toast('已接续到第 ' + (T.resumedFromHand + 1) + ' 手，盲注保持不变');
     hostLoop();
   }
 
@@ -1038,6 +1050,49 @@
     return snap;
   }
 
+  // 断线/刷新保留：房主把局况（手数、盲注、底池、各座筹码）节流写入 rooms.state，
+  // 并把变化的桌面筹码实时写回 seats，供重连展示、补注判断与首页使用。不阻塞牌局。
+  function persistMeta(force, running) {
+    if (T.role !== 'host' || !T.table || !T.code) return Promise.resolve();
+    var t = T.table;
+    var now = Date.now();
+    var handNo = t.handNo || 0;
+    var sbv = t.sb || 10, bbv = t.bb || 20;
+    var level = (typeof t.blindLevel === 'function') ? t.blindLevel() : 0;
+    var street = t.hand ? t.hand.street : 'preflop';
+    var pot = 0;
+    try { pot = t.currentPot(); } catch (e) {}
+    if (running === undefined) running = true;
+    var handChanged = !T.metaLast || T.metaLast.handNo !== handNo || T.metaLast.sb !== sbv || T.metaLast.bb !== bbv;
+    if (!force && running && !handChanged && now - (T.metaTimer || 0) < 2500) return Promise.resolve();
+    T.metaTimer = now;
+    T.metaLast = { handNo: handNo, sb: sbv, bb: bbv };
+
+    var chips = {};
+    for (var i = 0; i < T.map.length; i++) {
+      chips[String(T.map[i])] = Math.max(0, Math.round(t.seats[i].chips));
+    }
+    var iso = new Date().toISOString();
+    var state = {
+      v: 1, running: running, handNo: handNo, sb: sbv, bb: bbv, level: level,
+      street: street, pot: pot, chips: chips, updatedAt: iso
+    };
+    var roomP = Promise.resolve();
+    try {
+      roomP = sb().from('rooms').update({ state: state, updated_at: iso }).eq('code', T.code);
+    } catch (e) {}
+
+    // 座位筹码只在变化时写，减少请求；补注 RPC 与重连读到的就是当前桌面值
+    if (!T.chipLast) T.chipLast = {};
+    for (var j = 0; j < T.map.length; j++) {
+      var no = T.map[j], c = chips[String(no)];
+      if (T.chipLast[String(no)] === c) continue;
+      T.chipLast[String(no)] = c;
+      try { sb().from('seats').update({ chips: c }).eq('room_code', T.code).eq('seat_no', no); } catch (e) {}
+    }
+    return roomP;
+  }
+
   function pushAll() {
     if (T.role !== 'host' || !T.pub) return;
     T.pub.send({ type: 'broadcast', event: 'state', payload: buildSnap(-1) });
@@ -1047,6 +1102,7 @@
     });
     T.snap = buildSnap(T.myIdx);
     render();
+    persistMeta(false);
   }
 
   /* ---------------- guest ---------------- */
@@ -1912,9 +1968,14 @@
     T.nego = null;
     try {
       var t = T.table;
+      T.chipLast = T.chipLast || {};
       for (var i = 0; i < T.map.length; i++) {
-        await sb().from('seats').update({ chips: Math.max(0, t.seats[i].chips) }).eq('room_code', T.code).eq('seat_no', T.map[i]);
+        var finalChips = Math.max(0, t.seats[i].chips);
+        await sb().from('seats').update({ chips: finalChips }).eq('room_code', T.code).eq('seat_no', T.map[i]);
+        T.chipLast[String(T.map[i])] = finalChips;
       }
+      // 正常结束：标记对局已停，重开时从第 1 手开始（区别于掉线/刷新的异常中断）
+      await persistMeta(true, false);
     } catch (e) { console.warn('[table] sync chips', e); }
 
     if (T.pub) T.pub.send({ type: 'broadcast', event: 'closed', payload: {} });
