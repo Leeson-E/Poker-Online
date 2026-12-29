@@ -1003,19 +1003,42 @@
         allInCount: (h.ss || []).filter(function (s) { return s.allIn; }).length
       };
     }
-    // 偷鸡成就：byFold 时弃牌者底牌不会下发，房主用完整手牌算「是否存在比本人强的对手（含已弃牌者）」，
-    // 只把布尔结果放进本人私有快照，不向其他客户端泄露弃牌者底牌
+    // 偷鸡 / NICE FOLD：弃牌者底牌不会下发，房主按“弃牌当下”的公共牌与手牌计算，
+    // 只把与本人相关的布尔结果放进其私有快照，不向其他客户端泄露任何对手底牌。
     snap.bluffBetter = false;
-    if (h && h.result && h.result.byFold && forIdx >= 0) {
-      var bbBoard = (h.result.runs && h.result.runs.length)
-        ? h.result.runs[h.result.runs.length - 1].board : h.board;
-      var bbMe = h.ss[forIdx];
-      if (bbBoard && bbBoard.length >= 3 && bbMe && bbMe.cards && bbMe.cards.length === 2) {
-        var bbMine = P.eval7(bbMe.cards.concat(bbBoard));
-        snap.bluffBetter = h.ss.some(function (o, i) {
-          if (i === forIdx || !o.cards || o.cards.length !== 2) return false;
-          return P.cmpHand(P.eval7(o.cards.concat(bbBoard)), bbMine) > 0;
-        });
+    snap.niceFold = false;
+    if (h && h.result && forIdx >= 0) {
+      var afMe = h.ss[forIdx];
+      if (afMe && afMe.cards && afMe.cards.length === 2) {
+        // 偷鸡：存在某个对手，在他自己弃牌的那一刻牌力严格大于本人（且发生在翻牌后）。
+        // 不能用弃牌后才发出的公共牌做反事实比较。
+        if (h.result.byFold) {
+          snap.bluffBetter = h.ss.some(function (o, i) {
+            if (i === forIdx || !o || !o.cards || o.cards.length !== 2 || !o.folded) return false;
+            var fb = o.foldBoard;
+            if (!fb || fb.length < 3) return false;
+            var mineAtFold = P.eval7(afMe.cards.concat(fb));
+            var hisAtFold = P.eval7(o.cards.concat(fb));
+            return P.cmpHand(hisAtFold, mineAtFold) > 0;
+          });
+        }
+        // NICE FOLD：本人翻牌后已有成牌（一对及以上），弃牌当下仍在局的最强对手
+        // 与自己属于同一牌型档、且只是踢脚/具体牌略大，即“有牌但落后不大”时弃牌。
+        if (afMe.folded && afMe.foldBoard && afMe.foldBoard.length >= 3) {
+          var nfMine = P.eval7(afMe.cards.concat(afMe.foldBoard));
+          if (nfMine && nfMine.cat >= 1) {
+            var nfBest = null;
+            (afMe.foldOppSeats || []).forEach(function (j) {
+              var o = h.ss[j];
+              if (!o || !o.cards || o.cards.length !== 2) return;
+              var oh = P.eval7(o.cards.concat(afMe.foldBoard));
+              if (!nfBest || P.cmpHand(oh, nfBest) > 0) nfBest = oh;
+            });
+            if (nfBest && P.cmpHand(nfBest, nfMine) > 0 && nfBest.cat === nfMine.cat) {
+              snap.niceFold = true;
+            }
+          }
+        }
       }
     }
     // 宝箱：发牌时掉落（未开出）+ 房主侧正在等补注的座位
