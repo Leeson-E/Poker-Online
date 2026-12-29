@@ -259,7 +259,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.56 · 修复停止/重连后手数与盲注被重置</div>
+<div class="ver">v0.57 · 修正偷鸡与 NICE FOLD 成就判定</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -1199,16 +1199,17 @@
     { id: 'allin3', tier: 'master', name: '笑到最后', desc: '至少 3 家全下，你以全场最大牌型赢下主池。', repeat: true, detect: detAllIn3 },
     { id: 'oneshot', tier: 'gold', name: '只开一枪', desc: '首次加注后所有人弃牌。', repeat: true, detect: detOneShot },
     { id: 'win-not-needed', tier: 'diamond', name: '我是懦夫', desc: '弃牌后，最后结算时自己是最大的组合。', repeat: true, detect: detWinNotNeeded },
-    { id: 'nice-fold', tier: 'bronze', name: 'NICE FOLD', desc: '翻牌后弃牌，最终比牌时场上确实有人比你大。', repeat: true, detect: detNiceFold },
+    { id: 'nice-fold', tier: 'bronze', name: 'NICE FOLD', desc: '翻牌后你已有成牌、牌力只落后一点点，却选择弃牌。', repeat: true, detect: detNiceFold },
     { id: 'riverkill', tier: 'gold', name: '河杀', desc: '河牌后完成反超，收下主池。', repeat: true, detect: detRiverKill },
-    { id: 'bluff', tier: 'diamond', name: '偷鸡成功', desc: '翻牌后你开过枪，最后靠把对手全部打跑收下主池。', repeat: true, detect: detBluff }
+    { id: 'bluff', tier: 'diamond', name: '偷鸡成功', desc: '翻牌后你的牌比弃牌对手小，靠加注把他们全部打跑、收下整个底池。', repeat: true, detect: detBluff }
   ];
   function achvById(id) { return ACHV_DEFS.filter(function (a) { return a.id === id; })[0] || null; }
 
   // 这些成就一旦有人达成，全桌玩家都弹横幅、并写入牌桌日志；其余成就仅达成者本机可见
   var BROADCAST_ACHV = {
     'hand-27': 1, 'hand-aa': 1, 'hand-22': 1, 'allin3': 1,
-    'oneshot': 1, 'win-not-needed': 1, 'riverkill': 1, 'bluff': 1
+    'oneshot': 1, 'win-not-needed': 1, 'riverkill': 1, 'bluff': 1,
+    'nice-fold': 1
   };
 
   // 存档格式：{ id: { n: 次数, t: 最近达成时间, lv: 上次领奖时的资产档位 } }
@@ -1265,6 +1266,11 @@
   function mainGain(snap) {
     var m = ((snap.result && snap.result.summary) || []).filter(function (x) { return x.seat === snap.me; })[0];
     return m ? (m.mainGain || 0) : 0;
+  }
+  // 真正从底池赢到的钱（主池 + 所有边池，已扣除没人跟注的退回）
+  function totalGain(snap) {
+    var m = ((snap.result && snap.result.summary) || []).filter(function (x) { return x.seat === snap.me; })[0];
+    return m ? (m.gain || 0) : 0;
   }
   function oppHands(snap, board, includeFolded) {
     var out = [];
@@ -1360,17 +1366,11 @@
     return o.every(function (x) { return PK.cmpHand(mine, x.hand) >= 0; });
   }
   function detNiceFold(snap) {
-    if (!snap.result || !snap.result.actions) return false;
-    var myFold = snap.result.actions.filter(function (a) { return a.seat === snap.me && a.type === 'fold'; })[0];
-    if (!myFold) return false;
-    if (['flop', 'turn', 'river'].indexOf(myFold.street) < 0) return false;
-    var board = snapBoard(snap);
-    if (board.length < 3) return false;
-    var mine = myEval(snap, board);
-    if (!mine) return false;
-    var o = oppHands(snap, board, false);
-    if (!o.length) return false;
-    return o.some(function (x) { return PK.cmpHand(x.hand, mine) > 0; });
+    // 房主在“弃牌当下”判定：本人翻牌后已经有成牌（一对及以上），
+    // 而当时仍在局的最强对手只是同一牌型档、踢脚/具体牌略大，即“有牌但落后不大”时选择弃牌。
+    // 弃牌者底牌不会下发，niceFold 由房主算好后随本人私有快照下发，不再依赖最终摊牌或对手亮牌。
+    if (!snap || !snap.ended || !snap.result) return false;
+    return snap.niceFold === true;
   }
   function detRiverKill(snap) {
     if (!snap.result || snap.result.byFold) return false;
@@ -1396,12 +1396,13 @@
   }
   function detBluff(snap) {
     if (!snap.result || !snap.result.byFold) return false;
-    if (!(mainGain(snap) > 0)) return false;
+    // 收下全部底池（主池 + 所有边池），而不只是主池
+    if (!(totalGain(snap) > 0)) return false;
     var board = snapBoard(snap);
     if (board.length < 3) return false;
-    // 关键：至少有一个对手（含被打跑的弃牌者）在最终公共牌上比自己大。
-    // 若所有弃牌对手牌都比自己小，属于领先收池，不算诈唬成功。
-    // byFold 时弃牌者底牌不下发，bluffBetter 由房主用完整手牌算好后随私有快照下发。
+    // 关键：至少有一个对手在“他自己弃牌的那一刻”牌力严格大于本人。
+    // 不能用弃牌之后才发出的公共牌反推；若对手弃牌时本人其实领先，属于领先收池，不算诈唬。
+    // byFold 时弃牌者底牌不下发，bluffBetter 由房主按弃牌当下的公共牌算好后随私有快照下发。
     if (!snap.bluffBetter) return false;
     var acts = snap.result.actions || [];
     return acts.some(function (a) {
