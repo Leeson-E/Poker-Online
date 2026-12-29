@@ -1022,8 +1022,9 @@
             return P.cmpHand(hisAtFold, mineAtFold) > 0;
           });
         }
-        // NICE FOLD：本人翻牌后已有成牌（一对及以上），弃牌当下仍在局的最强对手
-        // 与自己属于同一牌型档、且只是踢脚/具体牌略大，即“有牌但落后不大”时弃牌。
+        // NICE FOLD：本人翻牌后已有成牌（一对及以上），弃牌当下确实被更强的牌压制时选择弃牌。
+        //  - 一对 / 两对：要求与最强对手同一牌型档、仅踢脚/具体牌略大（“落后不大”）；
+        //  - 三条及以上（cat>=3）：只要弃牌当下存在更强的成牌（合理弃牌），即计入，不再限制同档。
         if (afMe.folded && afMe.foldBoard && afMe.foldBoard.length >= 3) {
           var nfMine = P.eval7(afMe.cards.concat(afMe.foldBoard));
           if (nfMine && nfMine.cat >= 1) {
@@ -1034,7 +1035,8 @@
               var oh = P.eval7(o.cards.concat(afMe.foldBoard));
               if (!nfBest || P.cmpHand(oh, nfBest) > 0) nfBest = oh;
             });
-            if (nfBest && P.cmpHand(nfBest, nfMine) > 0 && nfBest.cat === nfMine.cat) {
+            var nfBehind = nfBest && P.cmpHand(nfBest, nfMine) > 0;
+            if (nfBehind && (nfMine.cat >= 3 || nfBest.cat === nfMine.cat)) {
               snap.niceFold = true;
             }
           }
