@@ -756,6 +756,15 @@
       const rec = { seat: idx, street: this.street, type: action.type, amount: 0, paid: 0 };
 
       if (action.type === 'fold') {
+        // 冻结弃牌当下的局面：公共牌只取到当前街、仍在局的对手座位。
+        // 成就（偷鸡/NICE FOLD）按“弃牌那一刻”的牌力判断，不能用弃牌后继续发出的公共牌反事实比较。
+        s.foldStreet = this.street;
+        s.foldBoard = this.board.slice();
+        var foldOppSeats = [];
+        for (var fi = 0; fi < this.ss.length; fi++) {
+          if (fi !== idx && !this.ss[fi].folded) foldOppSeats.push(fi);
+        }
+        s.foldOppSeats = foldOppSeats;
         s.folded = true;
         s.lastAction = '弃牌';
         s.lastAmount = 0;
