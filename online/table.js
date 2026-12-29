@@ -198,7 +198,7 @@
     T.resumedFromHand = 0;
     try {
       var prevMeta = (window.Lobby && window.Lobby.getRoomState) ? window.Lobby.getRoomState() : null;
-      if (prevMeta && prevMeta.running === true && Number(prevMeta.handNo) > 0) {
+      if (prevMeta && Number(prevMeta.handNo) > 0 && prevMeta.reset !== true) {
         T.table.handNo = Number(prevMeta.handNo);
         T.resumedFromHand = Number(prevMeta.handNo);
         T.table.log('已从第 ' + (Number(prevMeta.handNo) + 1) + ' 手接续，中断的一手不计', 'muted');
@@ -1074,7 +1074,7 @@
     }
     var iso = new Date().toISOString();
     var state = {
-      v: 1, running: running, handNo: handNo, sb: sbv, bb: bbv, level: level,
+      v: 1, running: running, reset: false, handNo: handNo, sb: sbv, bb: bbv, level: level,
       street: street, pot: pot, chips: chips, updatedAt: iso
     };
     var roomP = Promise.resolve();
