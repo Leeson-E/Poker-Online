@@ -426,6 +426,8 @@
       const self = this;
       this.sb = opts.sb || 10;
       this.bb = opts.bb || 20;
+      // 盲注翻倍开关：默认开启；关闭后始终维持初始 10/20，不随局数翻倍。
+      this.blindDouble = opts.blindDouble !== false;
       this.startStack = opts.startStack || 2000;
       this.rng = opts.rng || Math.random;
       this.safeChance = opts.safeChance === undefined ? SAFE_DROP_CHANCE : Math.max(0, Math.min(1, Number(opts.safeChance) || 0));
@@ -502,13 +504,18 @@
       return { prize: prize, ev: Math.round(ev / 10) * 10, awarded: false, seat: null };
     }
 
-    // 盲注级别：每 10 局翻倍一次（第 1-10 局 10/20，11-20 局 20/40，依此类推）
+    // 盲注级别：开启翻倍时每 10 局翻倍一次（第 1-10 局 10/20，11-20 局 20/40，依此类推）；
+    // 关闭翻倍时固定在初始级别。小盲到 320 封顶（大盲 640），之后不再上涨。
     blindLevel() {
+      if (this.blindDouble === false) return 0;
       return Math.max(0, Math.floor((this.handNo - 1) / 10));
     }
     blindSizes() {
-      const mul = Math.pow(2, this.blindLevel());
-      return { sb: 10 * mul, bb: 20 * mul };
+      if (this.blindDouble === false) return { sb: 10, bb: 20 };
+      var mul = Math.pow(2, this.blindLevel());
+      var sb = 10 * mul;
+      if (sb > 320) sb = 320;   // 小盲 320 封顶
+      return { sb: sb, bb: sb * 2 };
     }
     applyBlinds() {
       const b = this.blindSizes();
