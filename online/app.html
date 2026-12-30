@@ -259,7 +259,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.58 · NICE FOLD 三条及以上合理弃牌计入</div>
+<div class="ver">v0.59 · 房间盲注翻倍开关与小盲320封顶</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -918,6 +918,23 @@
         '</div>';
     }
 
+    // 盲注翻倍开关：默认开启；仅房主在“本房间还没开过牌”时可改，开局后（含结束牌局）永久锁定。
+    var blindOn = !(meta && meta.blindDouble === false);
+    var blindStarted = !!(meta && Number(meta.handNo) > 0);
+    var blindLocked = !isHost || blindStarted;
+    var blindLockHint = !isHost
+      ? '仅房主可修改'
+      : (blindStarted ? '已开局，盲注规则已锁定' : '关闭后固定 10/20，不随局数翻倍');
+    var blindBlock =
+      '<div class="row" style="margin:10px 0 2px;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '<label style="display:inline-flex;align-items:center;gap:8px;cursor:' + (blindLocked ? 'not-allowed' : 'pointer') + ';user-select:none">' +
+          '<input type="checkbox" id="blindDouble" ' + (blindOn ? 'checked' : '') + (blindLocked ? ' disabled' : '') +
+            ' style="width:16px;height:16px;accent-color:#ecc777;cursor:inherit">' +
+          '<span style="font-size:14px">每 10 手牌盲注翻倍（小盲 320 封顶）</span>' +
+        '</label>' +
+        '<span class="hint" style="margin:0">' + blindLockHint + '</span>' +
+      '</div>';
+
     // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里。观战中的不算被请出
     if (!isHost && !mySeat && seats.length > 0 && !spectator) {
       unsubscribe();
@@ -990,6 +1007,7 @@
       '</div>' +
       '<div class="seats">' + html + '</div>' +
       metaBlock +
+      blindBlock +
       watchBlock +
       refillBlock +
       '<div class="row">' +
@@ -1024,6 +1042,31 @@
       if (seats.length < 2) { toast('至少两个人（含 AI）才能开局'); return; }
       if (window.Table) Table.hostStart();
     };
+
+    // 盲注翻倍开关：仅未开局的房主可改，保存进 rooms.state（合并已有字段，避免覆盖手数/盲注）
+    var bc = $('blindDouble');
+    if (bc && isHost && !blindStarted) {
+      bc.onchange = async function () {
+        var on = bc.checked;
+        bc.disabled = true;
+        try {
+          var curState = (roomRow && roomRow.state) || {};
+          var nextState = Object.assign({}, curState, { blindDouble: on });
+          var iso = new Date().toISOString();
+          var up = await sb.from('rooms')
+            .update({ state: nextState, updated_at: iso })
+            .eq('code', curCode);
+          if (up.error) throw up.error;
+          if (roomRow) roomRow.state = nextState;
+          toast(on ? '已开启：每 10 手翻倍，小盲 320 封顶' : '已关闭：固定 10/20，不随局数翻倍');
+        } catch (e) {
+          bc.checked = !on;
+          toast('保存失败：' + ((e && e.message) || '网络异常，请稍后重试'));
+        } finally {
+          bc.disabled = false;
+        }
+      };
+    }
 
     Array.prototype.forEach.call(document.querySelectorAll('.seat.empty'), function (el) {
       el.onclick = async function () {
