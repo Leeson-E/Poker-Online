@@ -183,8 +183,11 @@
       }
     }
 
+    // 盲注翻倍开关来自房间配置（开局前可改，开局后锁定）；缺省视为开启。
+    var startMeta = (window.Lobby && window.Lobby.getRoomState) ? window.Lobby.getRoomState() : null;
+    var blindDoubleOn = !(startMeta && startMeta.blindDouble === false);
     T.table = new P.HoldemTable({
-      sb: 10, bb: 20, startStack: 2000,
+      sb: 10, bb: 20, startStack: 2000, blindDouble: blindDoubleOn,
       safeChance: (opts && opts.safeChance !== undefined) ? opts.safeChance : undefined,
       forceSafe: !!(opts && opts.forceSafe),
       seats: alive.map(function (s) {
@@ -930,6 +933,7 @@
       sb: t.sb || 10,
       bb: t.bb || 20,
       blindLevel: (typeof t.blindLevel === 'function') ? t.blindLevel() : 0,
+      blindDouble: t.blindDouble !== false,
       street: h ? h.street : 'preflop',
       streetCn: h ? (P.STREET_CN[h.street] || '') : '',
       board: h ? raw(h.board) : [],
@@ -1100,6 +1104,7 @@
     var iso = new Date().toISOString();
     var state = {
       v: 1, running: running, reset: false, handNo: handNo, sb: sbv, bb: bbv, level: level,
+      blindDouble: (t.blindDouble !== false),
       street: street, pot: pot, chips: chips, updatedAt: iso
     };
     var roomP = Promise.resolve();
