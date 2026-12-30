@@ -248,13 +248,13 @@
   .blind-tx{font-size:13px;color:rgba(255,255,255,.82);white-space:nowrap}
   .blind-group{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
   .blind-note{font-size:12px;color:var(--muted);line-height:1.4;white-space:normal}
-  .pk-switch{position:relative;display:inline-block;width:48px;height:27px;flex:0 0 auto}
+  .pk-switch{position:relative;display:inline-block;width:40px;height:22px;flex:0 0 auto}
   .pk-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
   .pk-switch input:disabled{cursor:not-allowed}
   .pk-slider{position:absolute;inset:0;background:#3a3f4a;border-radius:999px;transition:background .18s ease;pointer-events:none}
-  .pk-slider::before{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;background:#fff;border-radius:50%;transition:transform .18s ease;box-shadow:0 1px 3px rgba(0,0,0,.45)}
+  .pk-slider::before{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;background:#fff;border-radius:50%;transition:transform .18s ease;box-shadow:0 1px 3px rgba(0,0,0,.45)}
   .pk-switch input:checked + .pk-slider{background:#ecc777}
-  .pk-switch input:checked + .pk-slider::before{transform:translateX(21px)}
+  .pk-switch input:checked + .pk-slider::before{transform:translateX(18px)}
 </style>
 </head>
 <body>
@@ -272,7 +272,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.62 · 盲注规则注释补全 + 跨房间筹码自动退回仓库</div>
+<div class="ver">v0.63 · 缩小盲注开关，注释完整说明开/关规则</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -939,10 +939,10 @@
     var blindOn = !(meta && meta.blindDouble === false);
     var blindStarted = !!(meta && Number(meta.handNo) > 0);
     var blindLocked = !isHost || blindStarted;
-    var blindRule = blindOn ? '每 10 手翻倍，小盲 320 封顶' : '固定 10/20，不翻倍';
+    var blindRule = '开启后每 10 手翻倍、小盲 320 封顶；关闭后固定 10/20';
     var blindLockTxt = blindStarted ? '（已开局锁定）' : (!isHost ? '（仅房主可改）' : '');
-    var blindTitle = blindRule + blindLockTxt;
     var blindNote = blindRule + blindLockTxt;
+    var blindTitle = '当前' + (blindOn ? '开启' : '关闭') + '：' + blindRule + blindLockTxt;
     var blindBlock =
       '<span class="blind-group">' +
         '<label class="blind-toggle' + (blindLocked ? ' is-locked' : '') + '" title="' + blindTitle + '">' +
