@@ -242,6 +242,17 @@
     .tw-row{padding:5px 8px}
     .tw-row .ds{display:none}
   }
+  /* 盲注翻倍滑块开关（开启用主题黄） */
+  .blind-toggle{display:inline-flex;align-items:center;gap:8px;user-select:none;cursor:pointer;vertical-align:middle}
+  .blind-toggle.is-locked{cursor:not-allowed;opacity:.55}
+  .blind-tx{font-size:13px;color:rgba(255,255,255,.82);white-space:nowrap}
+  .pk-switch{position:relative;display:inline-block;width:48px;height:27px;flex:0 0 auto}
+  .pk-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
+  .pk-switch input:disabled{cursor:not-allowed}
+  .pk-slider{position:absolute;inset:0;background:#3a3f4a;border-radius:999px;transition:background .18s ease;pointer-events:none}
+  .pk-slider::before{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;background:#fff;border-radius:50%;transition:transform .18s ease;box-shadow:0 1px 3px rgba(0,0,0,.45)}
+  .pk-switch input:checked + .pk-slider{background:#ecc777}
+  .pk-switch input:checked + .pk-slider::before{transform:translateX(21px)}
 </style>
 </head>
 <body>
@@ -259,7 +270,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.59 · 房间盲注翻倍开关与小盲320封顶</div>
+<div class="ver">v0.60 · 盲注开关改滑块并移到邀请按钮右侧</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -922,18 +933,17 @@
     var blindOn = !(meta && meta.blindDouble === false);
     var blindStarted = !!(meta && Number(meta.handNo) > 0);
     var blindLocked = !isHost || blindStarted;
-    var blindLockHint = !isHost
-      ? '仅房主可修改'
-      : (blindStarted ? '已开局，盲注规则已锁定' : '关闭后固定 10/20，不随局数翻倍');
+    var blindTitle = !isHost
+      ? '仅房主可修改盲注翻倍'
+      : (blindStarted ? '已开局，盲注规则已锁定' : '每 10 手牌翻倍，小盲 320 封顶；关闭后固定 10/20');
     var blindBlock =
-      '<div class="row" style="margin:10px 0 2px;align-items:center;gap:10px;flex-wrap:wrap">' +
-        '<label style="display:inline-flex;align-items:center;gap:8px;cursor:' + (blindLocked ? 'not-allowed' : 'pointer') + ';user-select:none">' +
-          '<input type="checkbox" id="blindDouble" ' + (blindOn ? 'checked' : '') + (blindLocked ? ' disabled' : '') +
-            ' style="width:16px;height:16px;accent-color:#ecc777;cursor:inherit">' +
-          '<span style="font-size:14px">每 10 手牌盲注翻倍（小盲 320 封顶）</span>' +
-        '</label>' +
-        '<span class="hint" style="margin:0">' + blindLockHint + '</span>' +
-      '</div>';
+      '<label class="blind-toggle' + (blindLocked ? ' is-locked' : '') + '" title="' + blindTitle + '">' +
+        '<span class="blind-tx">盲注翻倍</span>' +
+        '<span class="pk-switch">' +
+          '<input type="checkbox" id="blindDouble" ' + (blindOn ? 'checked' : '') + (blindLocked ? ' disabled' : '') + '>' +
+          '<span class="pk-slider"></span>' +
+        '</span>' +
+      '</label>';
 
     // 被房主请出去了（座位被删）→ 回大厅，别停在一个空房间里。观战中的不算被请出
     if (!isHost && !mySeat && seats.length > 0 && !spectator) {
@@ -1001,13 +1011,13 @@
       '<button class="ghost" id="btnLeave">离开房间</button>' +
       '</div>' +
       '<p class="sub room-sub">手机微信/浏览器点开邀请链接就能直接进来；没有链接就在首页输 6 位房间码。人不够可以先补 AI。</p>' +
-      '<div class="row" style="margin-bottom:8px">' +
+      '<div class="row" style="margin-bottom:8px;align-items:center;flex-wrap:wrap;gap:10px">' +
       '<button id="btnInvite">复制邀请链接（手机直接进）</button>' +
-      '<button class="ghost" id="btnCode2">只复制房间码</button>' +
+      '<div class="grow"></div>' +
+      blindBlock +
       '</div>' +
       '<div class="seats">' + html + '</div>' +
       metaBlock +
-      blindBlock +
       watchBlock +
       refillBlock +
       '<div class="row">' +
@@ -1026,10 +1036,6 @@
     $('btnInvite').onclick = async function () {
       var ok = await copyText(inviteLink(curCode));
       toast(ok ? '邀请链接已复制，微信发给朋友点开就直接进这桌' : '复制失败，请手动复制：' + inviteLink(curCode));
-    };
-    $('btnCode2').onclick = async function () {
-      var ok = await copyText(curCode);
-      toast(ok ? '房间码 ' + curCode + ' 已复制' : '房间码 ' + curCode);
     };
     if (isHost) $('btnFill').onclick = fillAi;
     var btu = $('btnTopUp');
