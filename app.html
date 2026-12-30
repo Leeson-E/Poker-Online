@@ -272,7 +272,7 @@
 </div>
 <main id="view"><div class="card">正在连接服务器…</div></main>
 <div class="toast" id="toast"></div>
-<div class="ver">v0.61 · 盲注开关紧贴邀请按钮并恢复说明</div>
+<div class="ver">v0.62 · 盲注规则注释补全 + 跨房间筹码自动退回仓库</div>
 
 <!-- 成就达成横幅（本机达成；标注“全桌”的成就会广播给同桌玩家） -->
 <div class="achv-toast" id="achvToast"></div>
@@ -703,7 +703,11 @@
     var row = Array.isArray(t.data) ? t.data[0] : t.data;
     if (!row.ok) { toast(row.msg); return; }
     profile.bankroll = row.my_bankroll; paintTop();
-    toast('房间已创建：' + code);
+    var createdMsg = '房间已创建：' + code;
+    if (Number(row.out_refund) > 0) {
+      createdMsg += '；其他房间桌面 ' + money(row.out_refund) + ' 已退回仓库';
+    }
+    toast(createdMsg);
     enterRoom(code);
   }
 
@@ -935,12 +939,10 @@
     var blindOn = !(meta && meta.blindDouble === false);
     var blindStarted = !!(meta && Number(meta.handNo) > 0);
     var blindLocked = !isHost || blindStarted;
-    var blindTitle = !isHost
-      ? '仅房主可修改盲注翻倍'
-      : (blindStarted ? '已开局，盲注规则已锁定' : '每 10 手牌翻倍，小盲 320 封顶；关闭后固定 10/20');
-    var blindNote = !isHost
-      ? '仅房主可修改'
-      : (blindStarted ? '已开局，盲注规则已锁定' : '关闭后固定 10/20，不随局数翻倍');
+    var blindRule = blindOn ? '每 10 手翻倍，小盲 320 封顶' : '固定 10/20，不翻倍';
+    var blindLockTxt = blindStarted ? '（已开局锁定）' : (!isHost ? '（仅房主可改）' : '');
+    var blindTitle = blindRule + blindLockTxt;
+    var blindNote = blindRule + blindLockTxt;
     var blindBlock =
       '<span class="blind-group">' +
         '<label class="blind-toggle' + (blindLocked ? ' is-locked' : '') + '" title="' + blindTitle + '">' +
@@ -1772,6 +1774,18 @@
     }
   }
 
+  // 一人同时只在一个房间：登录/回首页时，把其他房间残留的桌面筹码退回仓库（幂等）。
+  // 若后端尚未部署 m8，调用会失败，这里静默；成功入座新房间时 take_seat 仍会兜底退款。
+  async function reclaimCrossRooms() {
+    try {
+      var r = await sb.rpc('reclaim_my_other_rooms', { p_profile_id: profile.id });
+      if (!r.error && Number(r.data) > 0) {
+        await loadProfile();
+        toast('其他房间桌面筹码已自动退回仓库：' + money(r.data));
+      }
+    } catch (e) { /* 忽略：函数未部署或网络问题 */ }
+  }
+
   async function afterLogin() {
     await loadProfile();
     offline = false;
@@ -1780,6 +1794,7 @@
     paintTop();
     var rq = roomParam();
     if (rq) { var ok = await joinByCode(rq); if (ok) return; history.replaceState(null, '', location.pathname); }
+    await reclaimCrossRooms();
     await renderHome();
   }
 
@@ -1821,6 +1836,7 @@
         if (ok) return;
         history.replaceState(null, '', location.pathname);
       }
+      await reclaimCrossRooms();
       await renderHome();
     } catch (e) {
       if (ck0 && ck0.p && ck0.p.id) {
