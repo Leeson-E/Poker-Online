@@ -1493,6 +1493,16 @@
 
       var dealer = (snap.button === i) ? '<div class="pk-dealer">D</div>' : '';
 
+      // 对手下注金额：内联贴在手牌朝桌心的一侧。
+      // 右半座位（含右上/右下）放在手牌左边，左半座位放在手牌右边，顶部居中默认在右。
+      var handRow = cardsHtml;
+      if (i !== me && s.bet > 0) {
+        var betInline = '<div class="pk-bet inline"><span class="chip"></span>' + money(s.bet) + '</div>';
+        handRow = (pos.x > 50)
+          ? '<div class="pk-handrow">' + betInline + cardsHtml + '</div>'
+          : '<div class="pk-handrow">' + cardsHtml + betInline + '</div>';
+      }
+
       // 自己不再单独占一个座位卡：头像/名字/筹码并进桌面下方的「自己」那一块
       if (i !== me) {
         seatsHtml += '<div class="' + cls + '" style="left:' + pos.x + '%;top:' + pos.y + '%">' +
@@ -1500,26 +1510,14 @@
           '<div class="pk-id"><span class="nm">' + esc(s.name) + '</span>' +
           '<span class="ch">' + money(s.chips) + '</span></div></div>' +
           (outsHtmlMap[i] || '') +
-          cardsHtml +
+          handRow +
           '<div class="' + tagCls + '">' + tagTxt + '</div>' +
           '</div>';
       }
 
-      // 下注筹码
-      if (s.bet > 0) {
-        var bx, by;
-        if (i === me) {
-          // 自己：身份信息已经并到手牌左侧，筹码戳摆到手牌右上、朝桌心方向
-          bx = pos.x + 13; by = pos.y - 7;
-        } else if (pos.y <= 26) {
-          // 顶部座位：筹码戳摆到座位卡右侧，别压底池
-          bx = pos.x + 9.5; by = pos.y + 4;
-        } else {
-          // 左右两侧的座位：只朝桌心挪一点点，筹码贴着自己，别漂到桌子中间去
-          bx = pos.x + (50 - pos.x) * 0.26;
-          by = pos.y + (38 - pos.y) * 0.34;
-        }
-        seatsHtml += '<div class="pk-bet" style="left:' + bx + '%;top:' + by + '%"><span class="chip"></span>' + money(s.bet) + '</div>';
+      // 自己的下注筹码仍用桌面绝对定位：摆到手牌右上、朝桌心方向
+      if (i === me && s.bet > 0) {
+        seatsHtml += '<div class="pk-bet" style="left:' + (pos.x + 13) + '%;top:' + (pos.y - 7) + '%"><span class="chip"></span>' + money(s.bet) + '</div>';
       }
     }
 
