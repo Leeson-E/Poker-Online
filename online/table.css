@@ -188,6 +188,14 @@
   background: radial-gradient(circle at 35% 30%, #ffe9b0, #d8a94a);
   box-shadow: 0 0 4px rgba(216, 169, 74, .6);
 }
+/* 下注金额内联贴在手牌旁（随手牌一起缩小/隐藏），不再用桌面绝对坐标漂移 */
+.pk-handrow { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; }
+.pk-handrow .pk-cards { margin-top: 0; }
+.pk-bet.inline {
+  position: static; transform: none; z-index: auto;
+  height: 15px; padding: 0 5px; font-size: 9px; line-height: 1;
+  align-self: center; flex: 0 0 auto;
+}
 
 /* ---------- 牌面 ---------- */
 .pcard {
@@ -531,7 +539,12 @@ body.pk-full main > .card {
   border: 1px solid rgba(255, 110, 110, .34);
 }
 .pk-seat.fold .pk-cards { opacity: .3; filter: grayscale(1); }
-.pk-seat.fold .pk-cards .pcard { width: 20px; height: 28px; --rk: 8px; --pip: 11px; }
+/* 对手弃牌：置灰手牌明显小于持牌牌背（竖屏持牌 26x36），两张牌间距保持不变 */
+.pk-seat.fold .pk-cards .pcard { width: 16px; height: 22px; --rk: 7px; --pip: 9px; }
+/* 横屏持牌牌背本身已收到 17x23，弃牌再缩一档，保证肉眼可辨；占位同步收缩，下注金额仍紧贴 */
+@media (orientation: landscape) {
+  .pk-seat.fold .pk-cards .pcard { width: 12px; height: 16px; --rk: 6px; --pip: 8px; }
+}
 .pk-seat.fold .pk-dealer { filter: grayscale(1); opacity: .55; }
 
 /* 本人弃牌后手牌：占位同步缩小一档，牌之间的 gap 空隙保持不变；只变暗，红黑颜色保留 */
